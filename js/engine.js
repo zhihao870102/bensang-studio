@@ -37,7 +37,8 @@ function plain(e, who) {
   const m = String(e?.message || e?.title || e || "");
   if (/quota/i.test(m)) {
     const w = m.match(/(?:try again in|in)\s+(\d+):(\d\d):(\d\d)/i), t = w && (+w[1] ? `約 ${+w[1]} 小時 ${+w[2]} 分後` : `約 ${Math.max(1, +w[2])} 分鐘後`);
-    return new Quota(`今天的免費額度不夠了，${t || "24 小時內"}恢復。` + (account() ? "" : "登入免費的 Hugging Face 帳號，額度會多一倍以上。"));
+    const n = m.match(/(\d+)s\s+requested\s+vs\.?\s+(\d+)s\s+left/i);
+    return new Quota(`免費額度不夠：${n ? `這一步要預留 ${n[1]} 秒，今天只剩 ${n[2]} 秒，` : ""}${t || "24 小時內"}恢復。` + (account() ? "" : "登入免費的 Hugging Face 帳號，額度會多一倍以上。") + (n ? "" : `（${m.slice(0, 200)}）`));
   }
   if (/failed to fetch|network|could not resolve|connection|not found|paused|sleeping|building|503|502|404/i.test(m)) return Error(`${who}的線上服務現在連不上，可能在維護。請過幾分鐘再試。`);
   if (/aborted|timeout|time.?out/i.test(m)) return Error(`${who}超過線上服務的時間上限，請縮短歌曲再試。`);

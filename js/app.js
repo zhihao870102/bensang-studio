@@ -1,7 +1,7 @@
 import * as DB from "./store.js?v=1";
 import { analyze, brief, forEngine, LANG } from "./lyrics.js?v=1";
 import { Mixer, sample, wav, mp3 } from "./audio.js?v=1";
-import * as AI from "./engine.js?v=1";
+import * as AI from "./engine.js?v=2";
 const VERSION = "v2";
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt() + ";");
