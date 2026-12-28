@@ -1,0 +1,7 @@
+{
+  "client_id": "https://zhihao870102.github.io/bensang-studio/.well-known/oauth-cimd",
+  "client_name": "本嗓 Studio",
+  "redirect_uris": ["https://zhihao870102.github.io/bensang-studio/"],
+  "token_endpoint_auth_method": "none",
+  "client_uri": "https://zhihao870102.github.io/bensang-studio/"
+}
