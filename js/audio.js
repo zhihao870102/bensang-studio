@@ -51,12 +51,12 @@ export const Mixer = (() => {
     get now() { return this.on ? Math.min(this.dur, this.pos + Math.max(0, ac().currentTime - this.t0)) : this.pos; }
     get dur() { return length(this.set); }
     async play() {
-      await ac().resume();
+      const k = this.k = (this.k || 0) + 1; await ac().resume(); if (k !== this.k || this.on) return;
       if (this.pos >= this.dur - .05) this.pos = 0;
       const c = ac(), lim = c.createDynamicsCompressor(); lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = .001; lim.release.value = .1; lim.connect(c.destination); // 試聽防破音
       this.g = build(c, this.set, lim); this.lim = lim; this.t0 = c.currentTime + .06; this.g.start(this.t0, this.pos); this.on = true;
     }
-    stop() { if (!this.on) return; this.pos = this.now; this.on = false; this.g.stop(); this.lim.disconnect(); }
+    stop() { this.k = (this.k || 0) + 1; if (!this.on) return; this.pos = this.now; this.on = false; this.g.stop(); this.lim.disconnect(); }
     seek(t) { const w = this.on; this.stop(); this.pos = Math.max(0, Math.min(this.dur - .08, t)); if (w) this.play(); }
     tune() {
       if (!this.on) return;

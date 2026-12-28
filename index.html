@@ -8,7 +8,7 @@
 <meta name="description" content="寫歌詞、選曲風，讓 AI 作曲，再用你自己的聲音唱出來。">
 <title>本嗓 Studio</title>
 <link rel="icon" href="icon.svg">
-<link rel="stylesheet" href="css/app.css?v=3">
+<link rel="stylesheet" href="css/app.css?v=4">
 </head>
 <body data-m="lyrics">
 <header>
@@ -28,7 +28,7 @@
   </section>
   <section id="right" aria-label="設定">
     <div class="tabs" role="tablist"><button role="tab" data-r="style">曲風</button><button role="tab" data-r="voice">換聲</button><button role="tab" data-r="mix">混音</button></div>
-    <div id="panel"></div>
+    <div id="panel" role="tabpanel" aria-label="設定內容"></div>
     <div id="cta"></div>
   </section>
 </main>
@@ -41,7 +41,7 @@
 <dialog id="dlg"></dialog>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="spot" hidden><div class="tip"></div></div>
-<script type="module" src="js/app.js?v=3"></script>
+<script type="module" src="js/app.js?v=4"></script>
 <noscript>請開啟 JavaScript 才能使用本嗓。</noscript>
 </body>
 </html>
