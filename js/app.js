@@ -1,19 +1,28 @@
-import * as DB from "./store.js?v=1";
-import { analyze, brief, forEngine, LANG } from "./lyrics.js?v=1";
-import { Mixer, sample, wav, mp3 } from "./audio.js?v=1";
-import * as AI from "./engine.js?v=2";
-const VERSION = "v2";
+import * as DB from "./store.js?v=3";
+import { analyze, brief, forEngine, LANG } from "./lyrics.js?v=3";
+import { Mixer, sample, wav, mp3, louder } from "./audio.js?v=3";
+import * as AI from "./engine.js?v=3";
+const VERSION = "v3";
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt() + ";");
 const mmss = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 const mem = { get(k, d) { try { return JSON.parse(localStorage["bs." + k]) ?? d; } catch { return d; } }, set(k, v) { try { localStorage["bs." + k] = JSON.stringify(v); } catch { } } };
-let tt; const toast = m => { const e = $("#toast"); e.textContent = m; e.classList.add("on"); clearTimeout(tt); tt = setTimeout(() => e.classList.remove("on"), 5200); };
-const act = (el, fn) => el && (el.onclick = async ev => { if (el.disabled) return; el.disabled = true; try { await fn(ev); } catch (e) { if (!(e instanceof AI.Stopped)) toast(e.message); } finally { if (el.isConnected) { el.disabled = false; gate(); } } });
-const save = b => { const a = document.createElement("a"); a.href = URL.createObjectURL(b.blob); a.download = b.name.replace(/[\\/:*?"<>|]/g, "_"); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); };
-function ask(html, ok) {
-  const d = $("#dlg"); d.innerHTML = `${html}<div class="row" style="margin-top:18px"><span class="sp"></span><button value="n">取消</button><button class="go" value="y">${ok}</button></div>`; d.showModal();
-  return new Promise(r => { d.returnValue = ""; $$("button[value]", d).forEach(b => b.onclick = () => d.close(b.value)); d.onclose = () => { d.onclose = null; r(d.returnValue === "y"); }; });
+const small = () => innerWidth <= 900, nameOf = s => s.title.trim() || "未命名的歌", low = g => g === "male" ? "偏低" : "偏高";
+
+/* ---------- 訊息：短提示放上方；需要處理的錯誤留在畫面上，直到按掉 ---------- */
+const toastEl = $("#toast"); let tt; const toast = m => { const e = toastEl, d = $("#dlg"); (d.open ? d : document.body).append(e); e.textContent = m; e.classList.add("on"); clearTimeout(tt); tt = setTimeout(() => e.classList.remove("on"), Math.max(4500, m.length * 170)); };
+function alertBar(m, btn) {
+  const a = $("#alert"); a.hidden = false; a.innerHTML = `<p>${esc(m)}</p>${btn ? `<button class="go" id="ab">${btn[0]}</button>` : ""}<button id="ax">知道了</button>`;
+  $("#ax").onclick = () => a.hidden = true; if (btn) $("#ab").onclick = () => { a.hidden = true; btn[1](); };
 }
+const report = e => { if (e instanceof AI.Stopped) return toast("已取消。"); if (e instanceof AI.Quota) return alertBar(e.message, !AI.account() && ["登入", loginAsk]); if (e instanceof AI.Down) return alertBar(e.message); toast(e.message); };
+const act = (el, fn) => el && (el.onclick = async ev => { if (el.disabled) return; el.disabled = true; try { await fn(ev); } catch (e) { report(e); } finally { if (el.isConnected) { el.disabled = false; gate(); } } });
+const save = (blob, name) => { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name.replace(/[\\/:*?"<>|]/g, "_"); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); toast(`已下載「${a.download}」，在裝置的「下載」資料夾。`); };
+function ask(html, ok, no = "取消") {
+  const d = $("#dlg"); if (d.open) d.close(); d.oncancel = null; d.innerHTML = `${html}<div class="row" style="margin-top:18px"><span class="sp"></span><button value="n">${no}</button><button class="go" value="y">${ok}</button></div>`; d.returnValue = ""; d.showModal();
+  return new Promise(r => { $$("button[value]", d).forEach(b => b.onclick = () => d.close(b.value)); d.onclose = () => { d.onclose = null; r(d.returnValue); }; }).then(v => v === "y" ? true : v === "n" ? false : null);
+}
+const cover = on => ["header", "main", "#dock", "#mnav", "#task"].forEach(q => $(q).inert = on); // 蓋住整頁的畫面開著時，背後不能操作
 
 /* ---------- 狀態 ---------- */
 let songs = [], voices = [], S, V, P, right = "style", singing = null;
@@ -22,47 +31,75 @@ const TAGS = {
   "情緒": { "溫暖": "warm", "傷感": "melancholic", "輕快": "upbeat, cheerful", "激昂": "powerful, anthemic", "慵懶": "laid-back, mellow", "夢幻": "dreamy, atmospheric" },
   "樂器": { "鋼琴": "piano", "木吉他": "acoustic guitar", "電吉他": "electric guitar", "弦樂": "strings", "合成器": "synthesizer", "鼓": "drums", "貝斯": "bass guitar" }
 };
-const KEYS = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"], MIX = { full: 1, backing: .85, guide: 0, take: 1, verb: .16, air: 1.5 };
+const KEYS = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"], MIX = { full: 1, backing: .85, guide: 0, take: 1, verb: .16, air: 1.5 }, SECS = ["主歌", "導歌", "副歌", "橋段", "間奏", "尾奏"];
 const DEMOS = [
-  { title: "末班捷運", hint: "加班後搭末班車回家", tags: ["mandopop ballad", "warm", "piano"], seconds: 60, lyrics: "[Verse 1]\n末班車的燈還亮著\n我把疲倦摺成一張票\n窗外的城市慢慢變小\n耳機裡有人輕輕地笑\n\n[Chorus]\n再晚一點也沒關係\n這條路我自己可以\n風吹過來有你的消息\n我就這樣回到家裡" },
-  { title: "陽台的植物", hint: "週末早上的小日子", tags: ["acoustic folk", "upbeat, cheerful", "acoustic guitar"], seconds: 60, lyrics: "[Verse 1]\n星期六的水壺唱著歌\n陽光在磁磚上畫格子\n新的葉子還捲著舌\n好像有話想要說什麼\n\n[Chorus]\n慢慢長慢慢長 不急著開花\n今天的風剛好 我也在發芽\n一杯咖啡放到涼了吧\n有些好事不用馬上抵達" },
-  { title: "雨停之後", hint: "騎車經過舊街口", tags: ["city pop, 80s", "laid-back, mellow", "synthesizer"], seconds: 60, lyrics: "[Verse 1]\n雨停在你家的街口\n安全帽還滴著水珠\n便利商店換了招牌\n我差一點認不出來\n\n[Chorus]\n綠燈亮了就往前騎\n後照鏡裡都是過去\n地上的光一片一片\n我從中間慢慢經過" }
+  { title: "末班捷運", hint: "加班後搭末班車回家", tags: ["mandopop ballad", "warm", "piano"], seconds: 60, lyrics: "[主歌 1]\n末班車的燈還亮著\n我把疲倦摺成一張票\n窗外的城市慢慢變小\n耳機裡有人輕輕地笑\n\n[副歌]\n再晚一點也沒關係\n這條路我自己可以\n風吹過來有你的消息\n我就這樣回到家裡" },
+  { title: "陽台的植物", hint: "週末早上的小日子", tags: ["acoustic folk", "upbeat, cheerful", "acoustic guitar"], seconds: 60, lyrics: "[主歌 1]\n星期六的水壺唱著歌\n陽光在磁磚上畫格子\n新的葉子還捲著舌\n好像有話想要說什麼\n\n[副歌]\n慢慢長慢慢長 不急著開花\n今天的風剛好 我也在發芽\n一杯咖啡放到涼了吧\n有些好事不用馬上抵達" },
+  { title: "雨停之後", hint: "騎車經過舊街口", tags: ["city pop, 80s", "laid-back, mellow", "synthesizer"], seconds: 60, lyrics: "[主歌 1]\n雨停在你家的街口\n安全帽還滴著水珠\n便利商店換了招牌\n我差一點認不出來\n\n[副歌]\n綠燈亮了就往前騎\n後照鏡裡都是過去\n地上的光一片一片\n我從中間慢慢經過" }
 ];
-const blank = () => ({ id: DB.uid(), at: Date.now(), title: "", lyrics: "", style: "", tags: [], lang: "zh", gender: voices[0]?.gender || "female", seconds: 60, bpm: 0, key: "", versions: [], fresh: true });
-let st; const touch = () => { S.fresh = false; $("#saved").textContent = "儲存中"; clearTimeout(st); st = setTimeout(flush, 600); };
-async function flush() { clearTimeout(st); if (!S || S.fresh) return; try { await DB.put("songs", S); $("#saved").textContent = "已儲存"; if (!songs.includes(S)) { songs.unshift(S); drawLib(); } } catch (e) { toast(e.message); } }
-const K = (n, v = V, s = S) => `${s.id}/${v.id}/${n}`;
+const TEXT = ["title", "lyrics", "style", "tags", "lang", "gender", "seconds", "bpm", "key", "t"];
+const only = (o, k) => Object.fromEntries(k.map(x => [x, o[x]]));
+const curVoice = () => voices.find(v => v.id === mem.get("voice")) || voices[0];
+const blank = () => ({ id: DB.uid(), at: Date.now(), t: 0, title: "", lyrics: "", style: "", tags: [], lang: "zh", gender: curVoice()?.gender || "female", seconds: 60, bpm: 0, key: "", versions: [], fresh: true });
+const K = (n, v, s) => `${s.id}/${v.id}/${n}`;
+
+/* 存檔：文字只覆蓋文字，版本和人聲只增刪自己動到的那一筆，兩個分頁同開也不會互相蓋掉 */
+const chan = "BroadcastChannel" in self ? new BroadcastChannel("bensang") : null, tell = id => chan?.postMessage(id);
+let st, dirty = false;
+const touch = () => { S.fresh = false; S.t = Date.now(); dirty = true; mem.set("draft", { id: S.id, ...only(S, TEXT) }); $("#saved").textContent = "儲存中"; clearTimeout(st); st = setTimeout(() => flush().catch(e => toast(e.message)), 400); };
+async function flush() {
+  clearTimeout(st); const s = S; if (!s || s.fresh || !dirty) return; dirty = false;
+  try {
+    if (!s.kept) { await DB.put("songs", { ...s, kept: true }); s.kept = true; if (!songs.includes(s)) songs.unshift(s); mem.set("song", s.id); drawLib(); }
+    else {
+      const o = await DB.update("songs", s.id, d => { Object.assign(d, only(s, TEXT)); for (const v of d.versions) { const m = s.versions.find(x => x.id === v.id); if (!m) continue; v.mix = m.mix; v.sel = m.sel; for (const t of v.takes) t.offset = m.takes.find(x => x.id === t.id)?.offset ?? t.offset; } });
+      if (!o) { toast("這首歌已在另一個分頁刪除。"); return gone(s); }
+    }
+    if (S === s && !dirty) $("#saved").textContent = "已儲存"; tell(s.id);
+  } catch (e) { dirty = true; if (S === s) $("#saved").textContent = "沒有存到"; throw e; }
+}
+const gone = async s => { if (mem.get("draft")?.id === s.id) mem.set("draft", null); songs = songs.filter(x => x !== s); if (S === s) { dirty = false; await pick(songs[0] || blank()); } else drawLib(); };
+/* 改動版本的唯一入口：資料庫和畫面上的物件一起改 */
+async function change(s, fn) { const o = await DB.update("songs", s.id, fn); if (!o) { await gone(s); throw Error("這首歌已經被刪除了。"); } fn(s); tell(s.id); return o; }
+const ver = (s, id) => s.versions.find(v => v.id === id);
+if (chan) chan.onmessage = async ({ data: id }) => {
+  const o = await DB.get("songs", id), i = songs.findIndex(s => s.id === id), s = songs[i];
+  if (!o) { if (s) { if (S === s) toast("這首歌已在另一個分頁刪除。"); await gone(s); } return; }
+  if (!s) { songs.unshift(o); return drawLib(); }
+  const n = s.versions.length, k = V?.takes.length; if (!(S === s && dirty)) Object.assign(s, only(o, TEXT));
+  s.versions = o.versions.map(v => { const m = ver(s, v.id); return m ? Object.assign(m, { stems: v.stems, takes: v.takes.map(t => m.takes.find(x => x.id === t.id) || t) }) : v; }); drawLib();
+  if (S === s && !dirty) { if ($("#ly").value !== s.lyrics) { $("#ly").value = s.lyrics; gutter(); } $("#title").value = s.title; }
+  if (S === s && (n !== s.versions.length || k !== V?.takes.length) && !singing) { await pickVer(ver(s, V?.id) || s.versions.at(-1), true); drawRight(); }
+};
 
 /* ---------- 長時間工作：一次一件 ---------- */
 let busy = null;
 async function task(name, fn) {
-  if (busy) throw Error(`正在${busy.name}，完成後再試。`);
+  if (busy) throw Error(`正在${busy.name}，完成後再試。`); $("#alert").hidden = true;
   const c = new AbortController(); busy = { name, c }; $("#task").hidden = false; gate();
-  const note = (t, p) => { $("#tnote").textContent = t; const b = $("#tbar"); b.className = p == null ? "spin" : ""; b.style.width = p == null ? "" : p * 100 + "%"; };
-  note(name); $("#tstop").onclick = () => { c.abort(); note("正在取消"); };
+  const note = (t, p) => { if (c.signal.aborted) return; $("#tnote").textContent = t; const b = $("#tbar"); b.className = p == null ? "spin" : ""; b.style.width = p == null ? "" : p * 100 + "%"; };
+  note(name); $("#tstop").onclick = () => { $("#tnote").textContent = "正在取消"; c.abort(); };
   let lock; try { lock = await navigator.wakeLock?.request("screen"); } catch { }
   try { return await fn(note, c.signal); } finally { busy = null; $("#task").hidden = true; lock?.release?.(); gate(); }
 }
-function gate() {
-  $$("[data-busy]").forEach(b => { b.disabled = !!busy || (b.dataset.need === "voice" && !voices.length); });
-  $("#export").disabled = !V;
-}
+const halt = sig => { if (sig.aborted) throw new AI.Stopped(); };
+function gate() { $$("[data-busy]").forEach(b => b.disabled = !!busy); $("#export").disabled = !P; }
 
 /* ---------- 左側：作品與聲音 ---------- */
 function drawLib() {
   const el = $("#lib");
   el.innerHTML = `<section><div class="row"><h2>歌曲</h2><span class="sp"></span><button class="ghost" id="nw">新增</button></div>
-    ${songs.map(s => `<div class="item" ${s === S ? "data-on" : ""}><button data-s="${s.id}">${esc(s.title || "未命名的歌")}<small>${s.versions.length ? s.versions.length + " 個版本" : "只有歌詞"}</small></button><button class="ghost danger x" data-ds="${s.id}" aria-label="刪除${esc(s.title)}">刪除</button></div>`).join("") || '<p class="dim small" style="padding:4px 8px">寫下第一句就會存在這裡。</p>'}</section>
+    ${songs.map(s => `<div class="item" ${s === S ? "data-on" : ""}><button data-s="${s.id}"><span>${esc(nameOf(s))}</span><small>${s.versions.length ? s.versions.length + " 個版本" : "只有歌詞"}</small></button><button class="ghost danger x" data-ds="${s.id}" aria-label="刪除${esc(nameOf(s))}">刪除</button></div>`).join("") || '<p class="dim small" style="padding:4px 8px">寫下第一句就會存在這裡。</p>'}</section>
     <section><div class="row"><h2>我的聲音</h2><span class="sp"></span><button class="ghost" id="nv">錄音</button></div>
-    ${voices.map(v => `<div class="item"><button data-v="${v.id}">${esc(v.name)}<small>${v.gender === "male" ? "偏低" : "偏高"}，${v.sec} 秒${v.notes.length ? "，可再錄好一點" : ""}</small><canvas class="print" data-p="${v.id}"></canvas></button><button class="ghost danger x" data-dv="${v.id}" aria-label="刪除${esc(v.name)}">刪除</button></div>`).join("") || '<p class="dim small" style="padding:4px 8px">錄 20 秒清唱，歌就能換成你的聲音。</p>'}</section>
+    ${voices.map(v => `<div class="item"><button data-v="${v.id}">${esc(v.name)}<small>${low(v.gender)}，${v.sec} 秒${v.notes.length ? "，可再錄好一點" : ""}</small><canvas class="print" data-p="${v.id}"></canvas></button><button class="ghost danger x" data-dv="${v.id}" aria-label="刪除${esc(v.name)}">刪除</button></div>`).join("") || '<p class="dim small" style="padding:4px 8px">錄 20 秒清唱，歌就能換成你的聲音。</p>'}</section>
     <p class="dim small" style="padding:26px 8px 0">作品只存在這個瀏覽器，清除瀏覽資料會一起消失，完成的歌記得匯出。<br><br>本嗓 Studio ${VERSION}<br><a href="licenses/">使用的開源專案</a></p>`;
-  $("#nw").onclick = async () => { await pick(blank()); if (innerWidth <= 900) pane("lyrics"); $("#ly").focus(); };
+  $("#nw").onclick = async () => { await pick(blank()); if (small()) pane("lyrics"); $("#ly").focus(); };
   $("#nv").onclick = () => recordVoice();
-  $$("[data-s]", el).forEach(b => b.onclick = async () => { await pick(songs.find(s => s.id === b.dataset.s)); if (innerWidth <= 900) pane("lyrics"); });
+  $$("[data-s]", el).forEach(b => b.onclick = async () => { const s = songs.find(s => s.id === b.dataset.s); if (s !== S) await pick(s); if (small()) pane("lyrics"); });
   $$("[data-ds]", el).forEach(b => act(b, async () => {
     const s = songs.find(x => x.id === b.dataset.ds); if (busy) throw Error("有工作正在進行，完成後再刪。");
-    if (!await ask(`<h2>刪除「${esc(s.title || "未命名的歌")}」？</h2><p class="dim">歌詞和所有版本都會刪掉，無法復原。</p>`, "刪除")) return;
-    if (s === S) { clearTimeout(st); S = null; } await DB.del("songs", s.id); await DB.audio.delPrefix(s.id + "/"); songs = songs.filter(x => x !== s); if (!S) await pick(songs[0] || blank()); else drawLib();
+    if (!await ask(`<h2>刪除「${esc(nameOf(s))}」？</h2><p class="dim">歌詞和所有版本都會刪掉，無法復原。</p>`, "刪除")) return;
+    if (s === S) { clearTimeout(st); dirty = false; P?.stop(); } await DB.del("songs", s.id); await DB.audio.delPrefix(s.id + "/"); tell(s.id); await gone(s);
   }));
   $$("[data-v]", el).forEach(b => b.onclick = () => showVoice(voices.find(v => v.id === b.dataset.v)));
   $$("[data-dv]", el).forEach(b => act(b, async () => {
@@ -72,228 +109,280 @@ function drawLib() {
   $$("[data-p]", el).forEach(async c => { const v = voices.find(x => x.id === c.dataset.p); try { v.buf ||= await Mixer.load(v.blob); if (c.isConnected && c.clientWidth) Mixer.print(c, v.buf); } catch { } });
 }
 function showVoice(v) {
-  const d = $("#dlg"), u = URL.createObjectURL(v.blob);
+  const d = $("#dlg"), u = URL.createObjectURL(v.blob); d.oncancel = null;
   d.innerHTML = `<h2>${esc(v.name)}</h2><div class="stack"><audio controls src="${u}"></audio>${v.notes.map(n => `<p class="note">${esc(n)}</p>`).join("") || '<p class="dim">錄音品質良好。</p>'}<div class="row"><span class="sp"></span><button id="c">關閉</button></div></div>`;
   $("#c").onclick = () => d.close(); d.onclose = () => { d.onclose = null; URL.revokeObjectURL(u); }; d.showModal();
 }
 
 /* ---------- 錄下聲音 ---------- */
 function recordVoice() {
-  const d = $("#dlg"); let rec, blob, on = false, gender = "", hist = [], url;
+  const d = $("#dlg"); let rec, blob, on = false, gone = false, gender = "", hist = [], url;
   d.innerHTML = `<h2>錄下你的聲音</h2><div class="stack"><p class="dim">清唱 15 到 25 秒你熟的歌，不要放伴奏。關掉冷氣風扇，離麥克風約一個手掌，高低音都帶到一點。</p>
     <div class="rec"><canvas id="lv"></canvas><span class="time" id="rt">0:00</span></div>
-    <div class="row"><button class="go rb" id="rb">開始錄音</button><button id="ub">上傳音檔</button><input type="file" id="uf" accept="audio/*,video/mp4" hidden></div>
+    <div class="row"><button class="go rb" id="rb">開始錄音</button><button id="ub">上傳音檔</button><input type="file" id="uf" accept="audio/*,video/mp4" hidden></div><p class="err" id="e0" role="alert"></p>
     <div id="af" class="stack" hidden><audio id="pv" controls></audio><label class="f"><span>名稱</span><input id="vn" maxlength="20" value="我的聲音${voices.length ? voices.length + 1 : ""}"></label>
-      <div class="row"><span class="dim small">音域</span><div class="seg" id="vg"><button data-g="male" aria-pressed="false">偏低（多數男聲）</button><button data-g="female" aria-pressed="false">偏高（多數女聲）</button></div></div>
-      <label class="ck"><input type="checkbox" id="ok"><span>這是我自己的聲音，或聲音的主人已經同意我這樣用。</span></label></div>
-    <div class="row"><span class="sp"></span><button id="cl">關閉</button><button class="go" id="sv" hidden>儲存</button></div></div>`;
-  d.showModal(); d.onclose = () => { d.onclose = null; if (on) { on = false; rec.stop(); } if (url) URL.revokeObjectURL(url); };
-  const cv = $("#lv"), g = cv.getContext("2d"), have = b => { blob = b; if (url) URL.revokeObjectURL(url); $("#pv").src = url = URL.createObjectURL(b); $("#af").hidden = $("#sv").hidden = false; };
+      <div><div class="row"><span class="dim small">音域</span><div class="seg" id="vg"><button data-g="male" aria-pressed="false">偏低（多數男聲）</button><button data-g="female" aria-pressed="false">偏高（多數女聲）</button></div></div><p class="err" id="e1" role="alert"></p></div>
+      <div><label class="ck"><input type="checkbox" id="ok"><span>這是我自己的聲音，或聲音的主人已經同意我這樣用。</span></label><p class="err" id="e2" role="alert"></p></div></div>
+    <div class="row" id="qx" hidden><span>這段錄音還沒儲存，要放棄嗎？</span><span class="sp"></span><button id="q1">繼續編輯</button><button class="go" id="q2">放棄</button></div>
+    <div class="row" id="ft"><span class="sp"></span><button id="cl">關閉</button><button class="go" id="sv" hidden>儲存</button></div></div>`;
+  d.showModal(); const rt = $("#rt"), rb = $("#rb"), err = (i, m) => { $("#e" + i).textContent = m; if (m) $("#e" + i).scrollIntoView({ block: "nearest" }); };
+  d.onclose = () => { d.onclose = d.oncancel = null; gone = true; on = false; rec?.close(); if (url) URL.revokeObjectURL(url); };
+  const leave = () => { if (!blob && !on) return d.close(); if (on) finish(); $("#qx").hidden = false; $("#ft").hidden = true; $("#qx").scrollIntoView({ block: "nearest" }); };
+  d.oncancel = e => { e.preventDefault(); leave(); }; $("#cl").onclick = leave; $("#q1").onclick = () => { $("#qx").hidden = true; $("#ft").hidden = false; }; $("#q2").onclick = () => d.close();
+  const cv = $("#lv"), g = cv.getContext("2d"), have = b => { blob = b; if (url) URL.revokeObjectURL(url); $("#pv").src = url = URL.createObjectURL(b); $("#af").hidden = $("#sv").hidden = false; $("#af").scrollIntoView({ block: "nearest" }); };
   const paint = () => { const r = devicePixelRatio || 1, w = cv.width = cv.clientWidth * r, h = cv.height = cv.clientHeight * r, n = Math.floor(w / (6 * r)); hist.slice(-n).forEach((p, i, a) => { const y = Math.max(3 * r, p * h * .9); g.fillStyle = p > .97 ? "#ffd166" : "#f07060"; g.beginPath(); g.roundRect(w - (a.length - i) * 6 * r, (h - y) / 2, 3.5 * r, y, 2 * r); g.fill(); }); };
-  const finish = async () => { on = false; $("#rb").textContent = "重新錄音"; $("#rb").classList.remove("on"); have(await rec.stop()); };
-  act($("#rb"), async () => {
-    if (on) return finish(); P?.stop(); rec = new Mixer.Recorder(); await rec.open(); await rec.start(); on = true; hist = []; $("#af").hidden = $("#sv").hidden = true; $("#rb").textContent = "停止"; $("#rb").classList.add("on");
-    const t = setInterval(() => { if (!on) return clearInterval(t); hist.push(rec.level()); paint(); $("#rt").textContent = mmss(rec.sec); if (rec.sec > 35) finish(); }, 50);
+  async function finish() { if (!on) return; on = false; rb.textContent = "重新錄音"; rb.classList.remove("on"); have((await rec.stop()).blob); }
+  act(rb, async () => {
+    if (on) return finish(); err(0, ""); P?.stop();
+    try { rec = new Mixer.Recorder(); await rec.open(); if (gone) return rec.close(); await rec.start(); if (gone) return rec.close(); } catch (e) { rec?.close(); return err(0, e.message); }
+    on = true; blob = null; hist = []; $("#af").hidden = $("#sv").hidden = true; rb.textContent = "停止"; rb.classList.add("on");
+    const t = setInterval(() => { if (!on) return clearInterval(t); hist.push(rec.level()); paint(); const s = rec.sec; rt.textContent = mmss(s) + (s < 15 ? `，再唱 ${Math.ceil(15 - s)} 秒` : "，夠長了，隨時可停"); if (s > 35) finish(); }, 50);
   });
-  $("#ub").onclick = () => $("#uf").click(); $("#uf").onchange = e => e.target.files[0] && have(e.target.files[0]);
-  $$("#vg button").forEach(b => b.onclick = () => { gender = b.dataset.g; $$("#vg button").forEach(x => x.setAttribute("aria-pressed", x === b)); });
-  $("#cl").onclick = () => d.close();
+  $("#ub").onclick = () => $("#uf").click(); $("#uf").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; err(0, ""); try { await Mixer.load(f); have(f); } catch (x) { err(0, x.message); } };
+  $$("#vg button").forEach(b => b.onclick = () => { gender = b.dataset.g; err(1, ""); $$("#vg button").forEach(x => x.setAttribute("aria-pressed", x === b)); }); $("#ok").onchange = () => err(2, "");
   act($("#sv"), async () => {
-    if (!gender) throw Error("請選擇音域，作曲時會用它決定歌的高低。"); if (!$("#ok").checked) throw Error("請先勾選同意事項。");
-    const r = await sample(await Mixer.load(blob)), v = { id: DB.uid(), at: Date.now(), name: $("#vn").value.trim() || "我的聲音", gender, ...r };
-    await DB.put("voices", v); voices.unshift(v); mem.set("voice", v.id); if (S.fresh || !S.versions.length) S.gender = gender; d.close(); drawLib(); drawRight(); toast(r.notes[0] || `已儲存「${v.name}」。`);
+    err(2, $("#ok").checked ? "" : "請先勾選這一項。"); err(1, gender ? "" : "請選一個，作曲時會用它決定歌的高低。"); if (!gender || !$("#ok").checked) return;
+    let r; try { r = await sample(await Mixer.load(blob)); } catch (e) { return err(0, e.message); }
+    const v = { id: DB.uid(), at: Date.now(), name: $("#vn").value.trim() || "我的聲音", gender, ...r };
+    await DB.put("voices", v); voices.unshift(v); mem.set("voice", v.id); if (!S.versions.length && S.gender !== gender) { S.gender = gender; if (!S.fresh) touch(); } d.close(); drawLib(); drawRight(); toast(r.notes[0] || `已儲存「${v.name}」。`);
   });
 }
 
 /* ---------- 歌詞 ---------- */
 const COL = ["#f0a090", "#8cc4f0", "#93d3a5", "#c5b5f5", "#ecd47a", "#e79cc4", "#7dd0c6", "#d8b08a"];
 function gutter() {
-  const r = analyze($("#ly").value), c = {}; r.forEach(x => x.r && (c[x.r] = (c[x.r] || 0) + 1)); const o = Object.keys(c).filter(k => c[k] > 1).sort((a, b) => c[b] - c[a]);
-  $("#gut").innerHTML = r.map(x => x.n ? `<div><span>${x.n}</span><b style="${o.includes(x.r) ? "background:" + COL[o.indexOf(x.r) % 8] : "color:var(--dim)"}">${x.r}</b></div>` : "<div></div>").join("") + "<div></div><div></div>"; $("#gut").scrollTop = $("#ly").scrollTop;
+  const ta = $("#ly"), r = analyze(ta.value), c = {}, mir = $("#mir"); r.forEach(x => x.r && (c[x.r] = (c[x.r] || 0) + 1)); const o = Object.keys(c).filter(k => c[k] > 1).sort((a, b) => c[b] - c[a]);
+  mir.style.width = ta.clientWidth + "px"; mir.innerHTML = ta.value.split("\n").map(l => `<div>${esc(l) || "&nbsp;"}</div>`).join(""); const h = [...mir.children].map(e => e.offsetHeight); mir.textContent = "";
+  $("#gut").innerHTML = r.map((x, i) => `<div style="height:${h[i] || 34}px">${x.n ? `<span>${x.n}</span><b style="${o.includes(x.r) ? "background:" + COL[o.indexOf(x.r) % 8] : "color:var(--dim)"}">${x.r}</b>` : ""}</div>`).join("") + "<div></div><div></div>"; $("#gut").scrollTop = ta.scrollTop;
+  $("#try").hidden = !!ta.value; lenHint();
 }
+const lineCount = () => analyze(S.lyrics).filter(x => x.n).length;
+function lenHint() { const e = $("#lh"); if (!e) return; const n = lineCount(), need = Math.ceil(n / 13 * 6) * 10; e.textContent = n && need > S.seconds + 10 ? `歌詞有 ${n} 行，${mmss(S.seconds)} 可能唱不完，建議 ${mmss(Math.min(240, need))} 左右。` : ""; }
+function type(text) { const ta = $("#ly"); ta.focus(); if (!document.execCommand("insertText", false, text)) { ta.setRangeText(text, ta.selectionStart, ta.selectionEnd, "end"); ta.dispatchEvent(new Event("input")); } } // 用瀏覽器的輸入指令，Ctrl+Z 才能復原
 function setupLyrics() {
-  $("#secs").innerHTML = [["主歌", "Verse"], ["導歌", "Pre-Chorus"], ["副歌", "Chorus"], ["橋段", "Bridge"], ["間奏", "Instrumental"], ["尾奏", "Outro"]].map(([n, t]) => `<button class="ghost" data-t="${t}">＋${n}</button>`).join("") + '<span class="sp"></span><button id="ai">幫我寫</button>';
-  const ta = $("#ly"); let gt; ta.oninput = () => { S.lyrics = ta.value; touch(); clearTimeout(gt); gt = setTimeout(gutter, 120); }; ta.onscroll = () => $("#gut").scrollTop = ta.scrollTop;
-  $$("#secs [data-t]").forEach(b => b.onclick = () => {
-    const t = b.dataset.t, head = `[${t === "Verse" ? "Verse " + ((ta.value.match(/\[Verse/g) || []).length + 1) : t}]\n`, at = ta.selectionEnd, pre = ta.value.slice(0, at);
-    ta.setRangeText((!pre.trim() || pre.endsWith("\n\n") ? "" : pre.endsWith("\n") ? "\n" : "\n\n") + head, at, at, "end"); ta.focus(); ta.oninput();
-  });
+  $("#secs").innerHTML = '<button id="ai">用 AI 寫歌詞</button>' + SECS.map(n => `<button class="ghost" data-t="${n}">＋${n}</button>`).join("");
+  $("#try").innerHTML = `還沒想法？從一段範例開始<div class="row">${DEMOS.map((d, i) => `<button data-d="${i}">${d.title}</button>`).join("")}</div>`; $$("#try [data-d]").forEach(b => b.onclick = () => demo(b.dataset.d));
+  const ta = $("#ly"); let gt; ta.oninput = () => { S.lyrics = ta.value; touch(); $("#try").hidden = !!ta.value; clearTimeout(gt); gt = setTimeout(gutter, 100); }; ta.onscroll = () => $("#gut").scrollTop = ta.scrollTop;
+  new ResizeObserver(() => S && gutter()).observe(ta); ta.onfocus = () => document.body.classList.toggle("typing", small() && matchMedia("(pointer:coarse)").matches); ta.onblur = () => document.body.classList.remove("typing");
+  $$("#secs [data-t]").forEach(b => { b.onpointerdown = e => e.preventDefault(); b.onclick = () => {
+    const n = b.dataset.t, v = ta.value, end = v.indexOf("\n", ta.selectionEnd), at = end < 0 ? v.length : end, pre = v.slice(0, at), k = (v.match(/^\s*\[(主歌|Verse)/gm) || []).length + 1; // 插在目前這一行後面，不切斷句子
+    ta.focus(); ta.setSelectionRange(at, at); type((!pre.trim() ? "" : /\n\s*$/.test(pre) ? "\n" : "\n\n") + `[${n === "主歌" ? "主歌 " + k : n}]\n`);
+  }; });
   $("#ai").onclick = () => {
-    const d = $("#dlg"), b = mem.get("brief", { theme: "", mood: "" });
-    d.innerHTML = `<h2>幫我寫歌詞</h2><div class="stack"><p class="dim">填好後會產生一段指令，貼到 Claude 等 AI 對話，再把寫好的歌詞貼回來。</p><label class="f"><span>這首歌在說什麼</span><textarea id="bt" rows="3" maxlength="800" placeholder="加班後一個人搭末班捷運回家，路上想起小時候">${esc(b.theme)}</textarea></label><label class="f"><span>情緒</span><input id="bm" maxlength="100" placeholder="疲憊但有一點溫柔" value="${esc(b.mood)}"></label><pre class="pr" id="bp" hidden></pre><div class="row"><span class="sp"></span><button id="bx">關閉</button><button class="go" id="bc">複製指令</button></div></div>`;
+    const d = $("#dlg"), b = mem.get("brief", { theme: "", mood: "" }); d.oncancel = d.onclose = null;
+    d.innerHTML = `<h2>用 AI 寫歌詞</h2><div class="stack"><p class="dim">填好後會產生一段指令，貼到 Claude 等 AI 對話，再把寫好的歌詞貼回來。</p><label class="f"><span>這首歌在說什麼</span><textarea id="bt" rows="3" maxlength="800" placeholder="加班後一個人搭末班捷運回家，路上想起小時候">${esc(b.theme)}</textarea></label><p class="err" id="be" role="alert"></p><label class="f"><span>情緒</span><input id="bm" maxlength="100" placeholder="疲憊但有一點溫柔" value="${esc(b.mood)}"></label><pre class="pr" id="bp" hidden></pre><div class="row"><span class="sp"></span><button id="bx">關閉</button><button class="go" id="bc">複製指令</button></div></div>`;
     d.showModal(); $("#bx").onclick = () => d.close();
     act($("#bc"), async () => {
-      const q = { theme: $("#bt").value.trim(), mood: $("#bm").value.trim() }; if (!q.theme) throw Error("請先寫下這首歌在說什麼。"); mem.set("brief", q);
+      const q = { theme: $("#bt").value.trim(), mood: $("#bm").value.trim() }; $("#be").textContent = q.theme ? "" : "請先寫下這首歌在說什麼。"; if (!q.theme) return; mem.set("brief", q);
       const t = brief({ ...q, style: Object.values(TAGS).flatMap(m => Object.entries(m)).filter(([, v]) => S.tags.includes(v)).map(([n]) => n).join("、"), seconds: S.seconds, lang: S.lang }); $("#bp").textContent = t; $("#bp").hidden = false;
-      try { await navigator.clipboard.writeText(t); } catch { getSelection().selectAllChildren($("#bp")); throw Error("瀏覽器不讓網頁複製，已幫你選取，請按 Ctrl+C。"); } toast("已複製，貼到 AI 對話就會寫好歌詞。");
+      try { await navigator.clipboard.writeText(t); } catch { getSelection().selectAllChildren($("#bp")); throw Error("瀏覽器不讓網頁複製，已幫你選取下面的文字，請自行複製。"); } $("#bc").textContent = "已複製，去貼上吧";
     });
   };
-  $("#title").oninput = e => { S.title = e.target.value; touch(); };
+  $("#title").oninput = e => { S.title = e.target.value; touch(); const n = $(`[data-s="${S.id}"] span`); if (n) n.textContent = nameOf(S); };
 }
+const demo = async i => { const { hint, ...d } = DEMOS[i]; await pick({ ...blank(), ...structuredClone(d) }); touch(); if (small()) pane("lyrics"); };
 
 /* ---------- 右側面板 ---------- */
-function setRight(r) { right = r; $$("[data-r]").forEach(b => b.setAttribute("aria-selected", b.dataset.r === r)); drawRight(); }
-function pane(m) { document.body.dataset.m = m; $$("#mnav button").forEach(b => b.toggleAttribute("aria-current", b.dataset.m === m)); if (["style", "voice", "mix"].includes(m)) setRight(m); if (m === "lib") drawLib(); }
-function drawRight() { ({ style: rStyle, voice: rVoice, mix: rMix })[right](); gate(); }
+function setRight(r) { right = r; $$("[data-r]").forEach(b => b.setAttribute("aria-selected", b.dataset.r === r)); drawRight(); $("#panel").scrollTop = 0; }
+function pane(m) { document.body.dataset.m = m; $$("#mnav button").forEach(b => b.toggleAttribute("aria-current", b.dataset.m === m)); if (["style", "voice", "mix"].includes(m)) setRight(m); if (m === "lib") drawLib(); if (m === "lyrics") gutter(); }
+const show = r => small() ? pane(r) : setRight(r);
+function drawRight() { $("#cta").innerHTML = ""; ({ style: rStyle, voice: rVoice, mix: rMix })[right](); gate(); }
 function rStyle() {
-  const s = S;
-  $("#panel").innerHTML = `<div class="stack">${Object.entries(TAGS).map(([g, m]) => `<div><span class="dim small">${g}</span><div class="chips">${Object.entries(m).map(([n, v]) => `<button data-tag="${esc(v)}" aria-pressed="${s.tags.includes(v)}">${n}</button>`).join("")}</div></div>`).join("")}
+  const s = S, vo = curVoice(), next = V && !V.takes.length;
+  $("#panel").innerHTML = `<div class="stack">${Object.entries(TAGS).map(([g, m], i) => `<div ${i ? "" : 'id="kinds"'}><span class="dim small">${g}</span><div class="chips">${Object.entries(m).map(([n, v]) => `<button data-tag="${esc(v)}" aria-pressed="${s.tags.includes(v)}">${n}</button>`).join("")}</div></div>`).join("")}
     <label class="f"><span>補充描述（用英文效果較好）</span><input id="sty" maxlength="300" value="${esc(s.style)}" placeholder="slow build, emotional chorus"></label>
-    <div class="row"><span class="dim small">歌手音域</span><div class="seg" id="gd"><button data-g="male">偏低</button><button data-g="female">偏高</button></div></div>
-    <label class="f"><span>長度<b id="lo"></b></span><input type="range" id="ln" min="20" max="240" step="10" value="${s.seconds}"></label>
+    <div><div class="row"><span class="dim small">歌手音域</span><div class="seg" id="gd"><button data-g="male">偏低（男）</button><button data-g="female">偏高（女）</button></div></div><p class="err" id="gm" style="margin-top:6px"></p></div>
+    <div><label class="f"><span>長度<b id="lo"></b></span><input type="range" id="ln" min="20" max="240" step="10" value="${s.seconds}"></label><p class="err" id="lh"></p></div>
     <details ${s.bpm || s.key || s.lang !== "zh" ? "open" : ""}><summary>速度、調性、語言</summary><div class="stack"><div class="two"><label class="f"><span>速度 BPM</span><input type="number" id="bpm" min="40" max="220" placeholder="自動" value="${s.bpm || ""}"></label><label class="f"><span>調性</span><select id="key"><option value="">自動</option>${KEYS.flatMap(k => [[k + " major", k + " 大調"], [k + " minor", k + " 小調"]]).map(([v, n]) => `<option value="${v}" ${v === s.key ? "selected" : ""}>${n}</option>`).join("")}</select></label></div><label class="f"><span>演唱語言</span><select id="lang">${Object.entries(LANG).map(([v, n]) => `<option value="${v}" ${v === s.lang ? "selected" : ""}>${n}</option>`).join("")}</select></label></div></details>
-    ${voices.length ? `<label class="ck"><input type="checkbox" id="auto" ${mem.get("auto", true) ? "checked" : ""}><span>完成後接著換成我的聲音</span></label>` : ""}
-    <button class="go" id="gen" data-busy style="width:100%">${s.versions.length ? "再生成一個版本" : "生成歌曲"}</button>
-    <p class="dim small">作曲由 Hugging Face 的免費線上模型進行，歌詞和曲風會傳過去。${AI.account() ? "" : "沒登入時，一天的額度大約只夠做一次。"}</p></div>`;
+    ${vo ? `<label class="ck"><input type="checkbox" id="auto" ${mem.get("auto", true) ? "checked" : ""}><span>完成後接著換成「${esc(vo.name)}」</span></label>` : ""}
+    <p class="dim small">作曲由 Hugging Face 的免費線上模型進行，歌詞和曲風會傳過去。${AI.account() ? "" : "沒登入的免費次數很少，建議先登入。"}</p></div>`;
+  $("#cta").innerHTML = next ? `<button class="go" id="nx">換成我的聲音</button><button id="gen" data-busy>再生成一個版本</button>` : `<button class="go" id="gen" data-busy>${s.versions.length ? "再生成一個版本" : "生成歌曲"}</button>`;
   $$("[data-tag]").forEach(b => b.onclick = () => { const v = b.dataset.tag, h = s.tags.includes(v); s.tags = h ? s.tags.filter(x => x !== v) : [...s.tags, v]; b.setAttribute("aria-pressed", !h); touch(); });
-  const gd = () => $$("#gd button").forEach(b => b.setAttribute("aria-pressed", b.dataset.g === s.gender)); gd(); $$("#gd button").forEach(b => b.onclick = () => { s.gender = b.dataset.g; gd(); touch(); });
-  const lo = () => $("#lo").textContent = mmss(s.seconds); lo(); $("#ln").oninput = e => { s.seconds = +e.target.value; lo(); touch(); };
+  const gd = () => { $$("#gd button").forEach(b => b.setAttribute("aria-pressed", b.dataset.g === s.gender)); $("#gm").textContent = vo && vo.gender !== s.gender ? `你的聲音「${vo.name}」${low(vo.gender)}，歌手選${low(vo.gender)}會更像你。` : ""; }; gd(); $$("#gd button").forEach(b => b.onclick = () => { s.gender = b.dataset.g; gd(); touch(); });
+  const lo = () => { $("#lo").textContent = mmss(s.seconds); lenHint(); }; lo(); $("#ln").oninput = e => { s.seconds = +e.target.value; lo(); touch(); };
   $("#sty").oninput = e => { s.style = e.target.value; touch(); }; $("#key").onchange = e => { s.key = e.target.value; touch(); }; $("#lang").onchange = e => { s.lang = e.target.value; touch(); };
   $("#bpm").onchange = e => { const v = +e.target.value; s.bpm = v ? Math.max(40, Math.min(220, Math.round(v))) : 0; e.target.value = s.bpm || ""; touch(); };
   if ($("#auto")) $("#auto").onchange = e => mem.set("auto", e.target.checked);
-  act($("#gen"), generate);
+  if ($("#nx")) $("#nx").onclick = () => voices.length ? show("voice") : recordVoice(); act($("#gen"), generate);
 }
 async function generate() {
-  const s = S; if (!s.lyrics.trim()) throw Error("先寫幾句歌詞再生成。"); if (!s.tags.length && !s.style.trim()) throw Error("請至少選一個類型。");
-  const prompt = [...s.tags, s.style.trim(), s.gender + " vocal, clear lead vocal, solo singer", s.bpm && s.bpm + " bpm", s.key].filter(Boolean).join(", "), chain = voices.length && mem.get("auto", true);
-  await flush(); navigator.storage?.persist?.();
+  const s = S; if (!lineCount()) { if (small()) pane("lyrics"); $("#ly").focus(); throw Error("先寫幾句歌詞再生成。"); }
+  if (!s.tags.length && !s.style.trim()) { const k = $("#kinds"); k.scrollIntoView({ block: "start", behavior: "smooth" }); k.classList.remove("flash"); void k.offsetWidth; k.classList.add("flash"); throw Error("請至少選一個類型。"); }
+  if (busy) throw Error(`正在${busy.name}，完成後再試。`);
+  if (!AI.account() && AI.canLogin && !sessionStorage.getItem("bs.anon")) { const a = await ask(`<h2>先登入嗎？</h2><p>作曲用的是 Hugging Face 的免費共用顯示卡。沒登入的次數很少，常常會直接失敗；免費帳號每天約有 5 分鐘運算時間，不需要信用卡。</p>`, "登入", "不登入，直接試"); if (a === null) return; if (a) { await flush(); return AI.login(); } sessionStorage.setItem("bs.anon", 1); }
+  const vo = curVoice(), chain = vo && mem.get("auto", true), prompt = [...s.tags, s.style.trim(), s.gender + " vocal, clear lead vocal, solo singer", s.bpm && s.bpm + " bpm", s.key].filter(Boolean).join(", ");
+  await flush(); navigator.storage?.persist?.()?.catch?.(() => { });
   await task("作曲", async (note, sig) => {
-    const blob = await AI.compose({ prompt, lyrics: s.lang === "zh" || s.lang === "yue" ? forEngine(s.lyrics.trim()) : s.lyrics.trim(), seconds: s.seconds }, note, sig), buf = await Mixer.load(blob);
-    const v = { id: DB.uid(), at: Date.now(), sec: buf.duration, stems: false, takes: [], mix: { ...MIX } };
-    await DB.audio.put(K("full", v, s), blob); s.versions.push(v); await DB.put("songs", s); if (S === s) { await pickVer(v); drawLib(); drawRight(); }
-    if (chain) { const vo = voices.find(x => x.id === mem.get("voice")) || voices[0]; await convertTo(s, v, vo, 0, 30, note, sig); }
+    const blob = await AI.compose({ prompt, lyrics: forEngine(s.lyrics, s.lang === "zh" || s.lang === "yue"), seconds: s.seconds }, note, sig), buf = await Mixer.load(blob);
+    const v = { id: DB.uid(), at: Date.now(), sec: buf.duration, gender: s.gender, stems: false, takes: [], mix: { ...MIX } };
+    try { await DB.audio.put(K("full", v, s), blob); await change(s, o => o.versions.push(structuredClone(v))); }
+    catch (e) { alertBar(e.message + "這首歌已經做好了，先下載下來才不會不見。", ["下載這首", () => save(blob, nameOf(s) + ".wav")]); throw new AI.Stopped(); }
+    if (S === s) { await pickVer(ver(s, v.id)); drawRight(); } drawLib(); halt(sig);
+    if (chain) await convertTo(s, v.id, vo, 0, 30, note, sig);
   });
-  toast(chain ? "完成了，按播放聽聽看。" : "作曲完成，按播放聽聽看。");
+  toast(`「${nameOf(s)}」${chain ? "完成了" : "作曲完成"}，按播放聽聽看。`);
 }
-async function stems(s, v, note, sig) {
-  if (v.stems) return;
-  const b = await Mixer.load(await DB.audio.get(K("full", v, s))), L = b.getChannelData(0).slice(), R = b.getChannelData(b.numberOfChannels > 1 ? 1 : 0).slice();
-  const [vl, vr] = await AI.separate(L, R, note, sig); await DB.audio.put(K("vocals", v, s), wav([vl, vr], 44100)); v.stems = true; await DB.put("songs", s);
+async function stems(s, vid, note, sig) {
+  const v = ver(s, vid); if (v.stems) return;
+  const b = await Mixer.load(await DB.audio.get(K("full", v, s))), L = b.getChannelData(0).slice(), R = b.getChannelData(b.numberOfChannels > 1 ? 1 : 0).slice(); halt(sig);
+  const [vl, vr] = await AI.separate(L, R, note, sig); await DB.audio.put(K("vocals", v, s), wav([vl, vr], 44100)); await change(s, o => { const x = ver(o, vid); if (x) x.stems = true; });
 }
-async function convertTo(s, v, vo, shift, steps, note, sig) {
-  await stems(s, v, note, sig);
+async function convertTo(s, vid, vo, shift, steps, note, sig) {
+  await stems(s, vid, note, sig); halt(sig); const v = ver(s, vid);
   const b = await Mixer.load(await DB.audio.get(K("vocals", v, s))), a = b.getChannelData(0), c = b.getChannelData(1), m = Float32Array.from(a, (x, i) => (x + c[i]) / 2);
-  const x = await AI.convert(m, 44100, vo.blob, { shift, steps }, note, sig), t = { id: DB.uid(), at: Date.now(), kind: "ai", name: vo.name, shift };
-  await DB.audio.put(K(t.id, v, s), wav([x], 44100)); v.takes.push(t); v.sel = t.id; await DB.put("songs", s); if (S === s) { await pickVer(v); setRight("mix"); }
+  const x = await AI.convert(m, 44100, vo.blob, { shift, steps, key: vid + vo.id }, note, sig); await addTake(s, vid, { id: DB.uid(), at: Date.now(), kind: "ai", name: vo.name, shift }, wav([x], 44100));
+}
+async function addTake(s, vid, t, blob) {
+  if (!ver(s, vid)) throw Error("這個版本已經刪除，錄音沒有地方存。"); await DB.audio.put(K(t.id, { id: vid }, s), blob);
+  await change(s, o => { const v = ver(o, vid); if (v) { v.takes.push({ ...t }); v.sel = t.id; } }); if (S === s) { await pickVer(ver(s, vid)); show("mix"); }
 }
 function rVoice() {
-  $("#panel").innerHTML = `<div class="stack"><h2>換成我的聲音</h2>${voices.length ? `<label class="f"><span>用哪個聲音</span><select id="vo">${voices.map(v => `<option value="${v.id}" ${v.id === mem.get("voice") ? "selected" : ""}>${esc(v.name)}</option>`).join("")}</select></label>
+  const vo = curVoice(), g = V?.gender || S.gender, bad = vo && V && g !== vo.gender;
+  $("#panel").innerHTML = `<div class="stack">${voices.length ? `<label class="f"><span>用哪個聲音</span><select id="vo">${voices.map(v => `<option value="${v.id}" ${v === vo ? "selected" : ""}>${esc(v.name)}（${low(v.gender)}）</option>`).join("")}</select></label>
+      ${bad ? `<div class="note">這個版本的歌手${low(g)}，你的聲音${low(vo.gender)}，換了可能不太像。<div class="row" style="margin-top:8px"><button id="fx">改成${low(vo.gender)}，重新生成</button></div></div>` : ""}
       <label class="f"><span>音高</span><select id="sh"><option value="0">維持原本音高</option><option value="-12">人聲低八度</option><option value="12">人聲高八度</option></select></label><label class="ck"><input type="checkbox" id="fine"><span>細緻模式，較慢也較耗額度</span></label>
-      <button class="go" id="cv" data-busy style="width:100%">開始換聲</button><p class="dim small">你的錄音和這首歌的人聲會傳到 Hugging Face 上由 Seed-VC 作者架設的公開服務處理，再傳回來。</p><p class="dim small">歌的音域離你平常唱的太遠就會不像，可以先試八度，或改「歌手音域」重新生成。</p>` : `<p class="dim">先錄一段 20 秒的清唱。</p><button class="go" id="rv">錄下我的聲音</button>`}
-    <details open><summary>跟著伴奏親自唱</summary><div class="stack"><p class="dim small">請戴耳機，否則伴奏會錄進人聲裡。錄音不會上傳。</p><div class="row"><button class="rb" id="sg" data-busy>從頭開始唱</button><span class="time" id="sgt"></span></div></div></details></div>`;
-  if ($("#rv")) $("#rv").onclick = recordVoice; if ($("#vo")) $("#vo").onchange = e => mem.set("voice", e.target.value);
-  act($("#cv"), async () => { if (!V) throw Error("這首歌還沒生成，請先到「曲風」生成。"); const s = S, v = V, vo = voices.find(x => x.id === $("#vo").value), sh = +$("#sh").value, n = $("#fine").checked ? 50 : 30; await task("換聲", (note, sig) => convertTo(s, v, vo, sh, n, note, sig)); toast("換好了，按播放聽聽看。"); });
-  act($("#sg"), async () => {
-    if (singing) return endSing(true); if (!V) throw Error("這首歌還沒生成，請先到「曲風」生成。"); if (!V.stems) await task("取出伴奏", (note, sig) => stems(S, V, note, sig));
-    P?.stop(); const bk = await backing(V), rec = new Mixer.Recorder(); await rec.open(); await rec.start(); const bp = new Mixer.Player({ backing: bk, v: { backing: .9 } }); await bp.play();
-    singing = { rec, bp, s: S, v: V, lag: Math.min(9, bp.t0 - rec.t0 + (Mixer.ac().outputLatency || Mixer.ac().baseLatency || 0)) }; if ($("#sg")) { $("#sg").textContent = "唱完了"; $("#sg").classList.add("on"); }
-    const t = setInterval(() => { if (!singing) return clearInterval(t); if ($("#sgt")) $("#sgt").textContent = `${mmss(bp.now)} / ${mmss(bp.dur)}`; if (bp.now >= bp.dur - .05) { clearInterval(t); endSing(true).catch(e => toast(e.message)); } }, 200);
-  });
+      <p class="dim small">你的錄音和這首歌的人聲會傳到 Hugging Face 上由 Seed-VC 作者架設的公開服務處理，再傳回來。</p>` : `<p>錄一段 20 秒的清唱，AI 歌手就能換成你的聲音。</p>`}
+    <details open><summary>不靠 AI，自己唱整首</summary><div class="stack"><p class="dim small">跟著伴奏和歌詞唱，像 KTV 一樣。請戴耳機，否則伴奏會錄進人聲裡。錄音不會上傳。</p><button id="sg" data-busy>跟著伴奏唱</button></div></details></div>`;
+  $("#cta").innerHTML = voices.length ? '<button class="go" id="cv" data-busy>開始換聲</button>' : '<button class="go" id="rv">錄下我的聲音</button>';
+  if ($("#rv")) $("#rv").onclick = recordVoice; if ($("#vo")) $("#vo").onchange = e => { mem.set("voice", e.target.value); drawRight(); };
+  act($("#fx"), async () => { S.gender = vo.gender; touch(); show("style"); toast(`已改成${low(vo.gender)}，按「再生成一個版本」就會重做。`); });
+  const need = () => { if (!V) { show("style"); throw Error("這首歌還沒生成，請先按「生成歌曲」。"); } };
+  act($("#cv"), async () => { need(); const s = S, v = V.id, sh = +$("#sh").value, n = $("#fine").checked ? 50 : 30; await flush(); await task("換聲", (note, sig) => convertTo(s, v, vo, sh, n, note, sig)); toast(`「${nameOf(s)}」換好了，按播放聽聽看。`); });
+  act($("#sg"), async () => { need(); const s = S, v = V.id; await flush(); await task("準備伴奏", (note, sig) => stems(s, v, note, sig)); if (S !== s || V?.id !== v || $("#dlg").open) return toast(`「${nameOf(s)}」的伴奏準備好了，回到「換聲」就能唱。`); await sing(s, v); });
 }
-async function endSing(keep) {
-  const { rec, bp, lag, s, v } = singing; singing = null; bp.stop(); const b = await rec.stop(); if (!keep) return;
-  const t = { id: DB.uid(), at: Date.now(), kind: "live", name: "親自唱", shift: 0, offset: -lag, off0: -lag }; await DB.audio.put(K(t.id, v, s), b); v.takes.push(t); v.sel = t.id; await DB.put("songs", s); if (S === s) await pickVer(v); setRight("mix"); toast("錄好了。對不上拍子時，調整「對拍」。");
-}
-async function backing(v) {
-  const [f, a] = await Promise.all([DB.audio.get(K("full", v)).then(Mixer.load), DB.audio.get(K("vocals", v)).then(Mixer.load)]), o = Mixer.ac().createBuffer(2, f.length, 44100);
+async function backing(s, v) {
+  const [f, a] = await Promise.all([DB.audio.get(K("full", v, s)).then(Mixer.load), DB.audio.get(K("vocals", v, s)).then(Mixer.load)]), o = Mixer.ac().createBuffer(2, f.length, 44100);
   for (let k = 0; k < 2; k++) { const x = f.getChannelData(Math.min(k, f.numberOfChannels - 1)), y = a.getChannelData(k), z = o.getChannelData(k); for (let i = 0; i < z.length; i++) z[i] = x[i] - (y[i] || 0); }
   return o;
 }
-function rMix() {
-  if (!V) return $("#panel").innerHTML = '<p class="dim">生成歌曲後，在這裡調整人聲和伴奏。</p>';
-  const t = P?.take, v = V.mix, line = (k, n, mx, step = .01, mn = 0) => `<div class="ch ${k}"><span>${esc(n)}</span>${["take", "backing", "guide"].includes(k) ? `<button class="m" data-mu="${k}" aria-pressed="false" aria-label="${esc(n)}靜音">靜音</button>` : "<span></span>"}<input type="range" data-k="${k}" min="${mn}" max="${mx}" step="${step}" value="${v[k]}" aria-label="${esc(n)}"><output></output></div>`;
-  $("#panel").innerHTML = t ? `<div>${line("take", t.name, 1.5)}${line("backing", "伴奏", 1.5)}${line("guide", "AI 原唱", 1.5)}${line("verb", "殘響", .6)}${line("air", "亮度", 8, .5, -6)}<div class="ch"><span>對拍</span><span></span><input type="range" id="of" min="${(t.off0 || 0) - .3}" max="${(t.off0 || 0) + .3}" step="0.005" value="${t.offset || 0}" aria-label="對拍"><output id="oo"></output></div></div>
-    <p class="dim small" style="margin-top:10px">「AI 原唱」開一點點，可以當和聲墊在後面。</p><div class="row" style="margin-top:14px"><button id="rs">恢復預設</button><button class="ghost danger" id="dt">刪除這軌人聲</button></div>`
-    : `<div>${line("full", "整首歌", 1.5)}</div><p class="dim small" style="margin-top:10px">換成自己的聲音後，就能分開調人聲、伴奏和殘響。</p>`;
-  $("#panel").insertAdjacentHTML("beforeend", '<button class="ghost danger" id="dvr" style="margin-top:26px">刪除這個版本</button>'); act($("#dvr"), () => dropVer());
-  const mute = {}, fmt = (k, x) => k === "air" ? (x > 0 ? "+" : "") + x + " dB" : Math.round(x * 100) + "%", ap = k => { P.set.v[k] = mute[k] ? 0 : v[k]; P.tune(); };
-  Object.keys(MIX).forEach(k => P && (P.set.v[k] = v[k]));
-  $$("[data-k]").forEach(r => { const k = r.dataset.k, f = () => { v[k] = +r.value; r.nextElementSibling.textContent = fmt(k, v[k]); ap(k); }; f(); r.oninput = () => { f(); touch(); }; });
-  $$("[data-mu]").forEach(b => b.onclick = () => { const k = b.dataset.mu; mute[k] = !mute[k]; b.setAttribute("aria-pressed", mute[k]); ap(k); });
-  const of = $("#of"); if (of) { const f = () => $("#oo").textContent = Math.round((of.value - (t.off0 || 0)) * 1000) + " ms"; f(); of.oninput = f; of.onchange = () => { t.offset = P.set.offset = +of.value; P.peaks = null; P.restart(); touch(); }; }
-  if ($("#rs")) $("#rs").onclick = () => { Object.assign(v, MIX); touch(); rMix(); };
-  act($("#dt"), async () => { if (!await ask("<h2>刪除這軌人聲？</h2><p class='dim'>無法復原。</p>", "刪除")) return; V.takes = V.takes.filter(x => x !== t); V.sel = V.takes.at(-1)?.id; await DB.audio.delPrefix(K(t.id)); await DB.put("songs", S); await pickVer(V); drawRight(); });
+
+/* ---------- 跟著伴奏唱：獨立畫面，唱的時候不會誤觸其他功能 ---------- */
+async function sing(s, vid) {
+  P?.stop(); const bk = await backing(s, ver(s, vid)), w = $("#sing"); let rec, bp, state = "ready", auto = true, tm;
+  w.innerHTML = `<div class="hd"><b>${esc(nameOf(s))}</b><span class="sp"></span><span class="time" id="s-t">0:00 / ${mmss(bk.duration)}</span><button id="s-x">離開</button></div><div class="ly" tabindex="0">${s.lyrics.split("\n").map(l => { const a = analyze(l)[0]; return a.tag ? `<i>${esc(l.replace(/[\[\]【】]/g, ""))}</i>` : `<div>${esc(l) || "&nbsp;"}</div>`; }).join("")}</div><div class="ft"><p class="dim" id="s-m">戴上耳機，按開始後會倒數三秒。</p><div class="mt"><i id="s-l"></i></div><button class="go rb" id="s-b">開始</button></div>`;
+  w.hidden = false; cover(true); singing = true; const ly = $(".ly", w), b = $("#s-b"), m = $("#s-m"); ly.onwheel = ly.ontouchmove = () => auto = false; b.focus();
+  const close = () => { state = "end"; clearInterval(tm); bp?.stop(); rec?.close(); w.hidden = true; w.innerHTML = ""; cover(false); singing = null; };
+  const finish = async () => {
+    if (state !== "rec") return; state = "save"; clearInterval(tm); bp.stop(); m.textContent = "儲存中"; b.disabled = true; const t0 = rec.t0, r = await rec.stop(), lag = bp.t0 - t0 + (Mixer.ac().outputLatency || Mixer.ac().baseLatency || 0) + rec.lat + Mixer.LOOK, off = -Math.max(-2, Math.min(2, lag));
+    try { await addTake(s, vid, { id: DB.uid(), at: Date.now(), kind: "live", name: "親自唱", shift: 0, offset: off, off0: off }, wav([louder(r.x)], r.sr)); close(); toast("錄好了。要是對不上拍子，在「混音」調整「對拍」。"); }
+    catch (e) { close(); alertBar(e.message + "錄音還在，先下載下來才不會不見。", ["下載錄音", () => save(r.blob, nameOf(s) + "_親自唱.wav")]); }
+  };
+  const quit = async () => { if (state === "ready") return close(); if (state === "rec" && !await ask("<h2>放棄這段錄音？</h2><p class='dim'>還沒唱完的錄音不會儲存。伴奏會繼續播。</p>", "放棄", "繼續唱")) return; if (state !== "save") close(); };
+  $("#s-x").onclick = quit; w.onkeydown = e => { if (e.key === "Escape") { e.preventDefault(); quit(); } };
+  b.onclick = async () => {
+    if (state === "rec") return finish(); if (state !== "ready") return; state = "count"; b.disabled = true;
+    try { rec = new Mixer.Recorder(); await rec.open(); } catch (e) { state = "ready"; b.disabled = false; m.textContent = e.message; return; } if (state === "end") return rec.close();
+    const c = document.createElement("div"); c.className = "cnt"; c.setAttribute("role", "status"); w.append(c); for (const n of [3, 2, 1]) { c.textContent = n; await new Promise(r => setTimeout(r, 900)); if (state === "end") return; } c.remove();
+    bp = new Mixer.Player({ backing: bk, v: { backing: .9 } });
+    try { await rec.start(); await bp.play(); } catch (e) { rec.close(); state = "ready"; b.disabled = false; m.textContent = e.message; return; } if (state === "end") { bp.stop(); return rec.close(); }
+    state = "rec"; b.disabled = false; b.textContent = "唱完了，儲存"; b.classList.add("on"); m.textContent = "錄音中"; let quiet = 0;
+    tm = setInterval(() => { const l = rec.level(); $("#s-l").style.width = Math.min(100, Math.sqrt(l) * 100) + "%"; quiet = l < .004 ? quiet + 1 : 0; m.textContent = quiet > 50 ? "沒有收到聲音，請檢查麥克風。" : "錄音中"; $("#s-t").textContent = `${mmss(bp.now)} / ${mmss(bp.dur)}`; if (auto) ly.scrollTop = (ly.scrollHeight - ly.clientHeight) * bp.now / bp.dur; if (bp.now >= bp.dur - .05) finish(); }, 80);
+  };
 }
 
+/* ---------- 混音 ---------- */
+const eff = m => ({ ...MIX, ...m, ...Object.fromEntries(Object.entries(m.mute || {}).filter(e => e[1]).map(([k]) => [k, 0])) });
+function rMix() {
+  if (!V) { $("#panel").innerHTML = '<p class="dim">生成歌曲後，在這裡調整人聲和伴奏。</p>'; return; }
+  const t = V.takes.find(x => x.id === V.sel), v = V.mix = { ...MIX, ...V.mix }, mu = v.mute ||= {}, vi = S.versions.indexOf(V) + 1;
+  const line = (k, n, mx, step = .01, mn = 0) => `<div class="ch ${k}"><span>${esc(n)}</span>${["take", "backing", "guide"].includes(k) ? `<button class="m" data-mu="${k}" aria-pressed="${!!mu[k]}" aria-label="${esc(n)}靜音">靜音</button>` : "<span></span>"}<input type="range" data-k="${k}" min="${mn}" max="${mx}" step="${step}" value="${v[k]}" aria-label="${esc(n)}"><output></output></div>`;
+  $("#panel").innerHTML = (t ? `<div>${line("take", t.name, 1.5)}${line("backing", "伴奏", 1.5)}${line("guide", "AI 原唱", 1.5)}${line("verb", "回音", .6)}${line("air", "明亮度", 8, .5, -6)}<div class="ch"><span>對拍</span><span></span><input type="range" id="of" min="-0.3" max="0.3" step="0.005" aria-label="對拍，往左讓人聲提早，往右讓人聲延後"><output id="oo"></output></div><div class="row"><span class="dim small">人聲</span><button id="o1">提早一點</button><button id="o2">延後一點</button></div></div>
+    <p class="dim small" style="margin-top:14px">「AI 原唱」開一點點，可以當和聲墊在後面。</p><div class="row" style="margin-top:14px"><button id="rs">恢復預設</button><button class="ghost danger" id="dt">刪除這軌人聲</button></div>`
+    : `<p class="dim">換成自己的聲音，或跟著伴奏唱一次，就能在這裡分開調人聲、伴奏和回音。</p>`) + `<button class="ghost danger" id="dvr" style="margin-top:26px">刪除版本 ${vi}</button>`;
+  const fmt = (k, x) => k === "air" ? (x > 0 ? "+" : "") + x : Math.round(x * 100) + "%", ap = () => { if (P) { Object.assign(P.set.v, eff(v)); P.tune(); } }; ap();
+  $$("[data-k]").forEach(r => { const k = r.dataset.k, f = () => { v[k] = +r.value; r.nextElementSibling.textContent = fmt(k, v[k]); }; f(); r.oninput = () => { f(); ap(); touch(); }; });
+  $$("[data-mu]").forEach(b => b.onclick = () => { const k = b.dataset.mu; mu[k] = !mu[k]; b.setAttribute("aria-pressed", mu[k]); ap(); touch(); });
+  const of = $("#of"); if (of) {
+    const f = () => { const d = Math.round(of.value * 1000); $("#oo").textContent = d ? (d < 0 ? "早 " : "晚 ") + Math.abs(d) : "剛好"; }, put = () => { t.offset = (t.off0 || 0) + +of.value; f(); if (P?.take === t) { P.set.offset = t.offset; P.peaks = null; P.restart(); } touch(); };
+    of.value = (t.offset || 0) - (t.off0 || 0); f(); of.oninput = f; of.onchange = put; const by = d => { of.value = +of.value + d; put(); }; $("#o1").onclick = () => by(-.01); $("#o2").onclick = () => by(.01);
+    $("#rs").onclick = () => { V.mix = { ...MIX }; of.value = 0; put(); rMix(); };
+  }
+  act($("#dt"), async () => { const s = S, id = V.id; if (!await ask(`<h2>刪除「${esc(takeName(t))}」？</h2><p class="dim">版本 ${vi} 的這軌人聲會刪掉，無法復原。</p>`, "刪除")) return; await change(s, o => { const x = ver(o, id); if (x) { x.takes = x.takes.filter(y => y.id !== t.id); x.sel = x.takes.at(-1)?.id; } }); await DB.audio.delPrefix(K(t.id, { id }, s)); await pickVer(ver(s, id), true); drawRight(); });
+  act($("#dvr"), async () => { if (busy) throw Error("有工作正在進行，完成後再刪。"); const s = S, id = V.id; if (!await ask(`<h2>刪除「${esc(nameOf(s))}」的版本 ${vi}？</h2><p class="dim">這個版本的換聲和錄音也會刪掉，無法復原。</p>`, "刪除")) return; await change(s, o => { o.versions = o.versions.filter(x => x.id !== id); }); await DB.audio.delPrefix(`${s.id}/${id}/`); await pickVer(s.versions.at(-1)); drawLib(); drawRight(); });
+}
+const takeName = t => t.name + (t.shift ? (t.shift > 0 ? "，高八度" : "，低八度") : "") + " " + new Date(t.at).toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit", hour12: false });
+
 /* ---------- 下方播放區 ---------- */
-let ticket = 0, dropVer;
-async function pickVer(v) {
-  const me = ++ticket; P?.stop(); P = null; V = v; const dk = $("#dock"); gate(); if (!v) { dk.hidden = true; return; }
-  const t = v.takes.find(x => x.id === v.sel) || null, set = { v: { ...v.mix }, offset: t?.offset || 0 };
-  dk.hidden = false; dk.innerHTML = `<div class="top row"><div class="seg">${S.versions.map((x, i) => `<button data-ver="${x.id}" aria-pressed="${x === v}">版本 ${i + 1}</button>`).join("")}</div><label class="row"><span class="dim small">主唱</span><select id="tk" style="width:auto"><option value="">AI 歌手</option>${v.takes.map(x => `<option value="${x.id}" ${x === t ? "selected" : ""}>${esc(x.name)}${x.shift ? (x.shift > 0 ? "（高八度）" : "（低八度）") : ""}　${new Date(x.at).toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit" })}</option>`).join("")}</select></label><span class="sp"></span><span class="time" id="tm"></span></div><button class="go play" id="pl" aria-label="播放" disabled></button><canvas id="wave" role="slider" tabindex="0" aria-label="播放位置"></canvas>`;
-  $$("[data-ver]").forEach(b => b.onclick = async () => { await pickVer(S.versions.find(x => x.id === b.dataset.ver)); drawRight(); });
-  $("#tk").onchange = async e => { v.sel = e.target.value; touch(); await pickVer(v); drawRight(); };
-  dropVer = async () => { if (busy) throw Error("有工作正在進行，完成後再刪。"); if (!await ask("<h2>刪除這個版本？</h2><p class='dim'>這個版本的換聲和錄音也會刪掉，無法復原。</p>", "刪除")) return; const s = S; s.versions = s.versions.filter(x => x !== v); await DB.audio.delPrefix(`${s.id}/${v.id}/`); await DB.put("songs", s); await pickVer(s.versions.at(-1)); drawLib(); drawRight(); };
+let ticket = 0;
+async function pickVer(v, keep) {
+  const me = ++ticket, was = keep && P ? { pos: P.now, on: P.on } : null; P?.stop(); P = null; V = v; const dk = $("#dock"), s = S; gate(); if (!v) { dk.hidden = true; return; }
+  const t = v.takes.find(x => x.id === v.sel) || null, set = { v: eff(v.mix || MIX), offset: t?.offset || 0 };
+  dk.hidden = false; dk.innerHTML = `<div class="top row"><select id="vs" aria-label="版本">${s.versions.map((x, i) => `<option value="${x.id}" ${x === v ? "selected" : ""}>版本 ${i + 1}${s.versions.length > 1 ? "，共 " + s.versions.length : ""}</option>`).join("")}</select><span class="dim small">主唱</span><select id="tk" aria-label="主唱"><option value="">AI 歌手</option>${v.takes.map(x => `<option value="${x.id}" ${x === t ? "selected" : ""}>${esc(takeName(x))}</option>`).join("")}</select><span class="sp"></span><span class="time" id="tm"></span></div><button class="go play" id="pl" aria-label="播放" disabled></button><canvas id="wave" role="slider" tabindex="0" aria-label="播放位置"></canvas>`;
+  $("#vs").onchange = async e => { await pickVer(ver(s, e.target.value), true); drawRight(); };
+  $("#tk").onchange = async e => { v.sel = e.target.value; touch(); await pickVer(v, true); drawRight(); };
   try {
-    if (t) { [set.backing, set.guide, set.take] = await Promise.all([backing(v), DB.audio.get(K("vocals", v)).then(Mixer.load), DB.audio.get(K(t.id, v)).then(Mixer.load)]); } else set.full = await Mixer.load(await DB.audio.get(K("full", v)));
-  } catch (e) { if (me === ticket) toast("這個版本的音檔讀不出來，可能被瀏覽器清掉了。"); return; }
-  if (me !== ticket) return;
-  P = new Mixer.Player(set); P.take = t; $("#pl").disabled = false; act($("#pl"), async () => P.on ? P.stop() : P.play());
-  const cv = $("#wave"), g = cv.getContext("2d"); let icon = null;
+    if (t) [set.backing, set.guide, set.take] = await Promise.all([backing(s, v), DB.audio.get(K("vocals", v, s)).then(Mixer.load), DB.audio.get(K(t.id, v, s)).then(Mixer.load)]); else set.full = await Mixer.load(await DB.audio.get(K("full", v, s)));
+  } catch { if (me === ticket) toast("這個版本的音檔讀不出來，可能被瀏覽器清掉了。"); return; }
+  if (me !== ticket) return; Mixer.warm();
+  P = new Mixer.Player(set); P.take = t; if (was) { P.pos = Math.min(was.pos, P.dur - .1); if (was.on) P.play(); } gate(); $("#pl").disabled = false; act($("#pl"), async () => P && (P.on ? P.stop() : P.play()));
+  const cv = $("#wave"), g = cv.getContext("2d"); let icon = null, drag = false;
   const peak = (buf, off, n) => { const a = buf.getChannelData(0), sr = buf.sampleRate, q = P.dur / n; return Float32Array.from({ length: n }, (_, i) => { let m = 0; const s0 = Math.floor((i * q - off) * sr), e = Math.min(a.length, s0 + q * sr); for (let k = Math.max(0, s0); k < e; k += 12) m = Math.max(m, Math.abs(a[k])); return m; }); };
   const me2 = P; (function tick() {
-    if (P !== me2 || !cv.isConnected) return; const d = devicePixelRatio || 1, W = cv.clientWidth * d, H = cv.clientHeight * d, n = Math.max(1, Math.floor(cv.clientWidth / 4));
+    if (P !== me2 || !cv.isConnected) return; requestAnimationFrame(tick); if (!cv.clientWidth) return; const d = devicePixelRatio || 1, W = Math.round(cv.clientWidth * d), H = Math.round(cv.clientHeight * d), n = Math.max(1, Math.floor(cv.clientWidth / 4));
     if (cv.width !== W || cv.height !== H || !P.peaks) { cv.width = W; cv.height = H; P.peaks = t ? [peak(set.take, set.offset, n), peak(set.backing, 0, n)] : [peak(set.full, 0, n)]; }
-    if (P.on && P.now >= P.dur - .02) { P.stop(); P.pos = 0; }
+    if (P.on && P.now >= P.dur - .02 && !drag) { P.stop(); P.pos = 0; }
     if (icon !== P.on) { icon = P.on; $("#pl").innerHTML = icon ? '<svg viewBox="0 0 24 24"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>'; $("#pl").setAttribute("aria-label", icon ? "暫停" : "播放"); }
     g.clearRect(0, 0, W, H); const pos = P.now / P.dur, rows = P.peaks.length;
     P.peaks.forEach((pk, r) => { const cy = H * (r + .5) / rows, c = t ? (r ? "#6fb7a8" : "#f07060") : "#aa98ec"; pk.forEach((m, i) => { const h = Math.max(1.5 * d, m * H / rows * .92); g.globalAlpha = i / n < pos ? 1 : .38; g.fillStyle = c; g.fillRect(i * 4 * d, cy - h / 2, 2.6 * d, h); }); }); g.globalAlpha = 1; g.fillStyle = "#f3f2f5"; g.fillRect(pos * W - d / 2, 0, 1.5 * d, H);
-    const s = `${mmss(P.now)} / ${mmss(P.dur)}`; if ($("#tm").textContent !== s) { $("#tm").textContent = s; cv.setAttribute("aria-valuemax", Math.round(P.dur)); cv.setAttribute("aria-valuenow", Math.round(P.now)); } requestAnimationFrame(tick);
+    const x = `${mmss(P.now)} / ${mmss(P.dur)}`; if ($("#tm").textContent !== x) { $("#tm").textContent = x; cv.setAttribute("aria-valuemax", Math.round(P.dur)); cv.setAttribute("aria-valuenow", Math.round(P.now)); }
   })();
-  cv.onpointerdown = e => { cv.setPointerCapture(e.pointerId); const f = x => P.seek(x.offsetX / cv.clientWidth * P.dur); f(e); cv.onpointermove = f; cv.onpointerup = cv.onpointercancel = () => cv.onpointermove = null; };
-  cv.onkeydown = e => { const k = { ArrowLeft: -5, ArrowRight: 5 }[e.key]; if (k) { P.seek(P.now + k); e.preventDefault(); } };
+  cv.onpointerdown = e => { cv.setPointerCapture(e.pointerId); drag = true; const f = x => P?.seek(x.offsetX / cv.clientWidth * P.dur); f(e); cv.onpointermove = f; cv.onpointerup = cv.onpointercancel = () => { drag = false; cv.onpointermove = null; }; };
+  cv.onkeydown = e => { const k = { ArrowLeft: -5, ArrowRight: 5 }[e.key]; if (k) { P?.seek(P.now + k); e.preventDefault(); } };
 }
-addEventListener("keydown", e => { if (e.code === "Space" && P && !e.target.closest("input,textarea,select,button,dialog,summary")) { e.preventDefault(); $("#pl").click(); } });
+addEventListener("keydown", e => { if (e.code === "Space" && P && !singing && $("#welcome").hidden && !e.target.closest("input:not([type=range],[type=checkbox]),textarea,select,button,dialog,summary,a")) { e.preventDefault(); $("#pl").click(); } });
+addEventListener("click", e => { if (e.detail && !$("#dlg").open) e.target.closest("#right button,#dock button")?.blur(); }); // 用滑鼠點過按鈕後，空白鍵仍是播放
 
 $("#export").onclick = () => {
-  const d = $("#dlg"), n = S.title.trim() || "未命名的歌";
-  d.innerHTML = `<h2>匯出「${esc(n)}」</h2><div class="stack"><p class="dim">會照目前的混音輸出。</p><div class="row"><button class="go" id="e3">下載 MP3</button><button id="ew">下載 WAV</button>${V.stems ? '<button id="eb">只要伴奏 WAV</button>' : ""}</div><p class="dim small">分享時建議註明這首歌有用 AI 製作。</p><div class="row"><span class="sp"></span><button id="ec">關閉</button></div></div>`; d.showModal(); $("#ec").onclick = () => d.close();
-  act($("#e3"), async () => { const ch = await Mixer.render(P.set), b = await mp3(ch, 44100, p => $("#e3") && ($("#e3").textContent = `轉檔 ${Math.round(p * 100)}%`)); save({ blob: b, name: n + ".mp3" }); if ($("#e3")) $("#e3").textContent = "下載 MP3"; });
-  act($("#ew"), async () => save({ blob: wav(await Mixer.render(P.set), 44100), name: n + ".wav" }));
-  act($("#eb"), async () => { const b = await backing(V); save({ blob: wav([b.getChannelData(0), b.getChannelData(1)], 44100), name: n + "_伴奏.wav" }); });
+  const d = $("#dlg"), n = nameOf(S), s = S, v = V, p = P; if (!p) return; d.oncancel = d.onclose = null;
+  d.innerHTML = `<h2>匯出「${esc(n)}」</h2><div class="stack"><p class="dim">照目前的混音輸出，音量會自動調到剛好。</p><div class="row"><button class="go" id="e3">下載 MP3</button><button id="ew">下載 WAV</button>${v.stems ? '<button id="eb">只要伴奏</button>' : ""}</div><p class="dim small">要放進 GarageBand 等軟體繼續編曲，請用 WAV，時間才會對齊。「只要伴奏」是原始音量的 WAV。分享時建議註明這首歌有用 AI 製作。</p><div class="row"><span class="sp"></span><button id="ec">關閉</button></div></div>`; d.showModal(); $("#ec").onclick = () => d.close();
+  const mix = () => { if (p.take && !p.set.v.take && !p.set.v.backing && !p.set.v.guide) throw Error("所有音軌都靜音了，先打開至少一軌。"); return Mixer.render(p.set); };
+  act($("#e3"), async () => { const b = await mp3(await mix(), 44100, q => $("#e3") && ($("#e3").textContent = `轉檔 ${Math.round(q * 100)}%`)); if ($("#e3")) $("#e3").textContent = "下載 MP3"; save(b, n + ".mp3"); });
+  act($("#ew"), async () => save(wav(await mix(), 44100), n + ".wav"));
+  act($("#eb"), async () => { const b = await backing(s, v); save(wav([b.getChannelData(0), b.getChannelData(1)], 44100), n + "_伴奏.wav"); });
 };
 
-/* ---------- 切換歌曲、帳號、歡迎、教學 ---------- */
+/* ---------- 切換歌曲、帳號、開始畫面、教學 ---------- */
 async function pick(s) {
-  if (singing) await endSing(false); await flush(); S = s; if (!s.fresh) mem.set("song", s.id); $("#title").value = s.title; $("#ly").value = s.lyrics; $("#ly").scrollTop = 0; $("#saved").textContent = ""; gutter(); drawLib(); await pickVer(s.versions.at(-1)); drawRight();
+  await flush(); S = s; dirty = false; if (!s.fresh) mem.set("song", s.id); $("#title").value = s.title; $("#ly").value = s.lyrics; $("#ly").scrollTop = 0; $("#saved").textContent = ""; V = null; P?.stop(); P = null; gutter(); drawLib();
+  const v = s.versions.at(-1); V = v || null; drawRight(); await pickVer(v); if (right === "mix") drawRight();
 }
-function drawAcct() {
-  const a = AI.account(), b = $("#acct"); b.textContent = a ? a.name : "登入";
-  b.onclick = async () => {
-    if (a) { if (await ask(`<h2>${esc(a.name)}</h2><p class="dim">已用你的 Hugging Face 帳號計算每日免費額度。登出不會刪掉作品。</p>`, "登出")) { AI.logout(); drawAcct(); drawRight(); } return; }
-    if (await ask(`<h2>登入拿更多免費額度</h2><div class="stack"><p>作曲和換聲用的是 Hugging Face 的免費共用顯示卡，每人每天有上限。沒登入一天約 2 分鐘運算時間，免費帳號約 5 分鐘，不需要信用卡。</p><p class="dim">本嗓只會看到你的帳號名稱，看不到密碼，也不能動你的檔案。</p>${AI.canLogin ? "" : '<p class="note">這個網址不是正式網站，無法登入。</p>'}</div>`, "前往登入") && AI.canLogin) { await flush(); await AI.login(); }
-  };
+function drawAcct() { const a = AI.account(), b = $("#acct"); b.textContent = a ? a.name : "登入"; b.onclick = async () => { if (!AI.account()) return loginAsk(); if (await ask(`<h2>${esc(a.name)}</h2><p class="dim">已用你的 Hugging Face 帳號計算每日免費額度。登出不會刪掉作品。</p>`, "登出")) { AI.logout(); drawAcct(); drawRight(); } }; }
+async function loginAsk() {
+  drawAcct(); if (await ask(`<h2>登入 Hugging Face</h2><div class="stack"><p>作曲和換聲用的是 Hugging Face 的免費共用顯示卡，每人每天有上限。免費帳號每天約 5 分鐘運算時間，不需要信用卡；沒登入的次數很少，常會直接失敗。</p><p class="dim">本嗓只會看到你的帳號名稱，看不到密碼，也不能動你的檔案。</p>${AI.canLogin ? "" : '<p class="note">這個網址不是正式網站，無法登入。</p>'}</div>`, "前往登入") && AI.canLogin) { await flush(); await AI.login(); }
 }
 function welcome() {
-  const w = $("#welcome"); w.hidden = false;
-  w.innerHTML = `<div class="in"><canvas id="wv" aria-hidden="true"></canvas><h1>寫一首歌，用你自己的聲音唱</h1><p class="lead">寫下歌詞、選好曲風，AI 會作曲和伴奏。再錄 20 秒清唱，整首歌就換成你的嗓音。</p><div class="row"><button class="go" id="w1">開始寫歌</button><button class="alt" id="w2">先錄我的聲音</button></div><p class="dim" style="margin-top:40px">或從一段歌詞開始</p><div class="demos">${DEMOS.map((d, i) => `<button data-d="${i}"><b>${d.title}</b><span>${d.hint}</span></button>`).join("")}</div></div>`;
+  const w = $("#welcome"); w.hidden = false; cover(true); P?.stop();
+  w.innerHTML = `<div class="in"><canvas id="wv" aria-hidden="true"></canvas><h1>寫一首歌，用你自己的聲音唱</h1><p class="lead">寫下歌詞、選好曲風，AI 會作曲和伴奏。再錄 20 秒清唱，整首歌就換成你的嗓音。</p><div class="row"><button class="go" id="w1">${songs.length ? "回到我的歌" : "開始寫歌"}</button><button class="alt" id="w2">${voices.length ? "錄另一個聲音" : "先錄我的聲音"}</button></div><p class="dim" style="margin-top:40px">或從一段歌詞開始</p><div class="demos">${DEMOS.map((d, i) => `<button data-d="${i}"><b>${d.title}</b><span>${d.hint}</span></button>`).join("")}</div></div>`;
   const c = $("#wv"), g = c.getContext("2d"), still = matchMedia("(prefers-reduced-motion:reduce)").matches; (function f(t) { if (w.hidden) return; const d = devicePixelRatio || 1, W = c.width = c.clientWidth * d, H = c.height = c.clientHeight * d, n = Math.floor(W / (9 * d)); for (let i = 0; i < n; i++) { const u = i / n, a = Math.sin(u * 3.14) ** 1.5 * (.25 + .75 * Math.abs(Math.sin(i * .37 + t / 1400) * Math.cos(i * .13 - t / 2300))), h = Math.max(3 * d, a * H * .95); g.fillStyle = `rgb(${240 - 70 * u},${112 + 40 * u},${96 + 140 * u})`; g.beginPath(); g.roundRect(i * 9 * d, (H - h) / 2, 5 * d, h, 2.5 * d); g.fill(); } if (!still) requestAnimationFrame(f); })(0);
-  const go = () => { w.hidden = true; mem.set("seen", 1); };
-  $("#w1").onclick = () => { go(); $("#ly").focus(); if (!mem.get("toured")) tour(); }; $("#w2").onclick = () => { go(); recordVoice(); };
-  $$("[data-d]", w).forEach(b => b.onclick = async () => { const { hint, ...d } = DEMOS[b.dataset.d]; go(); await pick({ ...blank(), ...structuredClone(d) }); touch(); if (!mem.get("toured")) tour(); });
+  const go = () => { w.hidden = true; cover(false); mem.set("seen", 1); };
+  $("#w1").onclick = () => { go(); if (!mem.get("toured")) tour(); else $("#ly").focus(); }; $("#w2").onclick = () => { go(); recordVoice(); };
+  $$("[data-d]", w).forEach(b => b.onclick = async () => { go(); await demo(b.dataset.d); if (!mem.get("toured")) tour(); });
 }
 function tour() {
-  mem.set("toured", 1); const small = innerWidth <= 900;
-  const steps = [["lyrics", ".ed", "一行寫一句。右邊的數字是字數，同色的韻腳代表押韻。"], ["style", small ? "#panel" : "#right", "選類型、情緒和長度，最下面按「生成歌曲」，大約等一兩分鐘。"], [small ? "lib" : "", "#lib section:last-of-type", "在這裡錄下 20 秒清唱。之後的歌都能換成你的聲音。"], ["voice", small ? "#panel" : "#right", "「換聲」把 AI 歌手換成你，也可以跟著伴奏親自唱。"], ["", "#export", "滿意後按「匯出」下載 MP3。作品只存在這個瀏覽器，記得下載備份。"]];
-  let i = 0; const sp = $("#spot"), tip = $(".tip", sp);
-  const show = () => {
-    const [m, q, t] = steps[i]; if (m) { if (small) pane(m); else if (["style", "voice"].includes(m)) setRight(m); }
+  mem.set("toured", 1); const sm = small(), back = right;
+  const steps = [["lyrics", ".ed", "一行寫一句。右邊的數字是字數，同色的韻腳代表押韻。"], ["style", "#right", "選類型、情緒和長度，再按最下面的「生成歌曲」。"], [sm ? "lib" : "", "#lib section:last-of-type", "在這裡錄下 20 秒清唱。之後的歌都能換成你的聲音。"], ["voice", "#right", "「換聲」把 AI 歌手換成你，也可以跟著伴奏自己唱。"], ["", "#export", "滿意後按「匯出」下載 MP3。作品只存在這個瀏覽器，記得下載備份。"]];
+  let i = 0; const sp = $("#spot"), tip = $(".tip", sp); cover(true);
+  const step = () => {
+    const [m, q, t] = steps[i]; if (m) { if (sm) pane(m); else if (["style", "voice"].includes(m)) setRight(m); }
     const r = $(q).getBoundingClientRect(), p = 4; sp.hidden = false; for (const [k, v] of Object.entries({ x: r.left - p, y: r.top - p, w: r.width + 2 * p, h: r.height + 2 * p })) sp.style.setProperty("--" + k, v + "px");
     tip.innerHTML = `<p>${t}</p><div class="row"><span class="dim small">${i + 1} / ${steps.length}</span><span class="sp"></span><button class="ghost" id="ts">跳過</button><button class="go" id="tn">${i === steps.length - 1 ? "完成" : "下一步"}</button></div>`;
     const b = tip.getBoundingClientRect(), side = r.left > innerWidth / 2 ? r.left - b.width - 16 : r.right + 16, inside = side < 8 || side + b.width > innerWidth - 8;
     tip.style.left = Math.max(12, Math.min(innerWidth - b.width - 12, inside ? r.left + r.width / 2 - b.width / 2 : side)) + "px"; tip.style.top = Math.max(12, Math.min(innerHeight - b.height - 12, inside && r.height < 200 ? r.bottom + 14 : r.top + Math.min(r.height / 2, 200))) + "px";
-    $("#ts").onclick = end; $("#tn").onclick = () => ++i < steps.length ? show() : end(); $("#tn").focus();
-  }, end = () => { sp.hidden = true; if (small) pane("lyrics"); else setRight("style"); }; show();
+    $("#ts").onclick = end; $("#tn").onclick = () => ++i < steps.length ? step() : end(); $("#tn").focus();
+  }, end = () => { sp.hidden = true; cover(false); removeEventListener("keydown", key); if (sm) pane("lyrics"); else setRight(back); }, key = e => e.key === "Escape" && end(); addEventListener("keydown", key); step();
 }
-$("#tour").onclick = tour;
+$("#tour").onclick = tour; $("#home").onclick = welcome;
 $$("[data-r]").forEach(b => b.onclick = () => setRight(b.dataset.r)); $$("#mnav button").forEach(b => b.onclick = () => pane(b.dataset.m));
-addEventListener("beforeunload", e => { if (busy) e.preventDefault(); }); addEventListener("visibilitychange", () => document.hidden && flush());
+addEventListener("beforeunload", e => { if (busy || singing) e.preventDefault(); }); for (const n of ["visibilitychange", "pagehide"]) addEventListener(n, () => flush().catch(() => { })); addEventListener("focus", () => S && drawAcct());
 
 (async () => {
-  const msg = await AI.finishLogin();
-  if (!self.crossOriginIsolated && navigator.serviceWorker && isSecureContext && !sessionStorage.getItem("bs.sw")) try { sessionStorage.setItem("bs.sw", 1); await navigator.serviceWorker.register("sw.js"); await navigator.serviceWorker.ready; if (!msg) return location.reload(); } catch { }
-  drawAcct(); setupLyrics();
-  try { [songs, voices] = await Promise.all([DB.all("songs"), DB.all("voices")]); } catch (e) { toast(e.message); }
-  $$("[data-r]").forEach(b => b.setAttribute("aria-selected", b.dataset.r === right)); pane("lyrics"); await pick(songs.find(s => s.id === mem.get("song")) || songs[0] || blank());
-  if (!songs.length && !mem.get("seen")) welcome(); if (msg) toast(msg);
+  try {
+    const msg = await AI.finishLogin();
+    if (!self.crossOriginIsolated && navigator.serviceWorker && isSecureContext) try { if (!sessionStorage.getItem("bs.sw")) { sessionStorage.setItem("bs.sw", 1); await navigator.serviceWorker.register("sw.js"); await navigator.serviceWorker.ready; if (!msg) return location.reload(); } } catch { }
+    [songs, voices] = await Promise.all([DB.all("songs"), DB.all("voices")]); songs.forEach(s => s.kept = true);
+    const d = mem.get("draft"), o = d && songs.find(s => s.id === d.id); let restored = false; if (o && d.t > (o.t || 0)) { Object.assign(o, only(d, TEXT)); restored = true; } // 還原來不及存進資料庫的最後幾個字
+    drawAcct(); setupLyrics(); $$("[data-r]").forEach(b => b.setAttribute("aria-selected", b.dataset.r === right)); pane0(); await pick(songs.find(s => s.id === mem.get("song")) || songs[0] || blank()); if (d && !o && d.t > Date.now() - 6e4 && d.lyrics) { await pick({ ...blank(), ...d, versions: [], fresh: false }); dirty = true; await flush(); } else if (restored) { dirty = true; await flush(); }
+    if (!songs.length && !mem.get("seen")) welcome(); if (msg) toast(msg + (AI.account() ? "按「生成歌曲」就可以開始。" : ""));
+  } catch (e) { console.error(e); document.body.innerHTML = `<div style="padding:15vh 24px;max-width:36em;margin:auto"><h1>本嗓打不開</h1><p style="margin-top:12px">${esc(e.message || "")} 請允許這個網站儲存資料，或改用一般（非無痕）視窗，再重新整理。</p></div>`; }
 })();
+function pane0() { document.body.dataset.m = "lyrics"; $$("#mnav button").forEach(b => b.toggleAttribute("aria-current", b.dataset.m === "lyrics")); }

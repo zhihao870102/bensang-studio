@@ -37,12 +37,14 @@ async function load(o) {
   ort.env.wasm.wasmPaths = o.base + "lib/";
   ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(8, Math.max(2, (navigator.hardwareConcurrency || 2) - 1)) : 1;
   if (!load.bytes) {
-    const r = await fetch(o.base + "model/voc.onnx"); if (!r.ok) throw Error("分離模型下載失敗");
+    const url = o.base + "model/voc.onnx?v=1"; let box, r; try { box = await caches.open("bensang-model"); r = await box.match(url); } catch { }
+    const hit = !!r; r ||= await fetch(url); if (!r.ok) throw Error("分離模型下載失敗");
     const total = 33440000, rd = r.body.getReader(), parts = []; let n = 0;
-    for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; postMessage({ note: `下載分離模型（只有第一次）${Math.min(99, Math.round(n / total * 100))}%` }); }
+    for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; if (!hit) postMessage({ note: `下載分離人聲的工具，只有第一次需要：${Math.min(99, Math.round(n / total * 100))}%` }); }
+    if (!hit) try { await box.put(url, new Response(new Blob(parts))); } catch { }
     load.bytes = new Uint8Array(await new Blob(parts).arrayBuffer());
   }
-  postMessage({ note: "準備分離模型" });
+  postMessage({ note: "準備分開人聲和伴奏" });
   sess = await ort.InferenceSession.create(load.bytes, { executionProviders: [mode], graphOptimizationLevel: "all" });
 }
 
@@ -81,7 +83,7 @@ async function separate(L, R) {
     t.dispose?.();
     if (bad) throw Error("BAD_OUTPUT");
     const left = (performance.now() - t0) / (g + 1) * (segs - g - 1) / 1000;
-    postMessage({ note: `在這台裝置上分開人聲和伴奏，剩約 ${left < 60 ? Math.ceil(left) + " 秒" : Math.ceil(left / 60) + " 分鐘"}`, p: (g + 1) / segs });
+    postMessage({ left, p: (g + 1) / segs });
   }
   return [ol, or];
 }

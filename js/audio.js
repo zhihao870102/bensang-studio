@@ -15,38 +15,29 @@ export const Mixer = (() => {
     return b;
   }
 
-  function build(c, set, from, when, out) {
-    const nodes = [], master = c.createGain();
-    master.connect(out);
-    const add = (buf, gain, delay = 0) => {
-      const s = c.createBufferSource(), g = c.createGain();
-      s.buffer = buf; g.gain.value = gain; s.connect(g);
-      const at = from - delay; // 音檔內的播放位置
-      if (at < buf.duration) s.start(when + Math.max(0, -at), Math.max(0, at));
-      nodes.push(s);
-      return g;
-    };
-    const live = {};
-    if (set.full) (live.full = add(set.full, set.v.full)).connect(master);
-    if (set.backing) (live.backing = add(set.backing, set.v.backing)).connect(master);
-    if (set.guide) (live.guide = add(set.guide, set.v.guide)).connect(master);
+  const verb = c => irCache[c.sampleRate] ||= impulse(c, 2.2);
+  const LOOK = 264 / 44100; // 人聲的壓縮器固定晚 6 毫秒，其他音軌一起延後才會對齊
+  /* 先把線都接好，最後才一次啟動，裝置再慢各軌也會同時出發 */
+  function build(c, set, out) {
+    const nodes = [], live = {}, master = c.createGain(); master.connect(out);
+    const add = (k, delay) => { const s = c.createBufferSource(), g = c.createGain(); s.buffer = set[k]; g.gain.value = set.v[k]; s.connect(g); nodes.push([s, delay]); return live[k] = g; };
+    if (set.full) add("full", 0).connect(master);
+    if (set.backing) add("backing", set.take ? LOOK : 0).connect(master);
+    if (set.guide) add("guide", LOOK).connect(master);
     if (set.take) {
-      const g = live.take = add(set.take, set.v.take, set.offset || 0);
-      const hp = c.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 90;
-      const pk = live.air = c.createBiquadFilter(); pk.type = "peaking"; pk.frequency.value = 4200; pk.Q.value = .8; pk.gain.value = set.v.air;
-      const cp = c.createDynamicsCompressor(); cp.threshold.value = -22; cp.ratio.value = 3; cp.attack.value = .008; cp.release.value = .18;
-      const cv = c.createConvolver(), wet = live.verb = c.createGain(); cv.buffer = irCache[c.sampleRate] ||= impulse(c, 2.2);
-      wet.gain.value = set.v.verb;
-      g.connect(hp).connect(pk).connect(cp); cp.connect(master); cp.connect(cv).connect(wet).connect(master);
+      const hp = c.createBiquadFilter(), pk = live.air = c.createBiquadFilter(), cp = c.createDynamicsCompressor(), cv = c.createConvolver(), wet = live.verb = c.createGain();
+      hp.type = "highpass"; hp.frequency.value = 90; pk.type = "peaking"; pk.frequency.value = 4200; pk.Q.value = .8; pk.gain.value = set.v.air;
+      cp.threshold.value = -22; cp.ratio.value = 3; cp.attack.value = .008; cp.release.value = .18; cv.buffer = verb(c); wet.gain.value = set.v.verb;
+      add("take", set.offset || 0).connect(hp).connect(pk).connect(cp); cp.connect(master); cp.connect(cv).connect(wet).connect(master);
     }
-    return { nodes, live, master };
+    return { live, master, stop: () => { nodes.forEach(([n]) => { try { n.stop(); } catch { } }); master.disconnect(); }, start: (when, from) => nodes.forEach(([n, d]) => { const at = from - d; if (at < n.buffer.duration) n.start(when + Math.max(0, -at), Math.max(0, at)); }) };
   }
 
   const length = s => Math.max(...[s.full, s.backing, s.guide, s.take].filter(Boolean).map(b => b.duration));
 
   async function render(set) {
     const c = new OfflineAudioContext(2, Math.ceil(length(set) * 44100), 44100);
-    build(c, set, 0, 0, c.destination);
+    build(c, set, c.destination).start(0, 0);
     const b = await c.startRendering();
     let pk = 0;
     for (let k = 0; k < 2; k++) for (const x of b.getChannelData(k)) { const a = Math.abs(x); if (a > pk) pk = a; }
@@ -62,11 +53,11 @@ export const Mixer = (() => {
     async play() {
       await ac().resume();
       if (this.pos >= this.dur - .05) this.pos = 0;
-      this.t0 = ac().currentTime + .06;
-      this.g = build(ac(), this.set, this.pos, this.t0, ac().destination); this.on = true;
+      const c = ac(), lim = c.createDynamicsCompressor(); lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = .001; lim.release.value = .1; lim.connect(c.destination); // 試聽防破音
+      this.g = build(c, this.set, lim); this.lim = lim; this.t0 = c.currentTime + .06; this.g.start(this.t0, this.pos); this.on = true;
     }
-    stop() { if (!this.on) return; this.pos = this.now; this.on = false; this.g.nodes.forEach(n => { try { n.stop(); } catch { } }); this.g.master.disconnect(); }
-    seek(t) { const w = this.on; this.stop(); this.pos = Math.max(0, Math.min(this.dur, t)); if (w) this.play(); }
+    stop() { if (!this.on) return; this.pos = this.now; this.on = false; this.g.stop(); this.lim.disconnect(); }
+    seek(t) { const w = this.on; this.stop(); this.pos = Math.max(0, Math.min(this.dur - .08, t)); if (w) this.play(); }
     tune() {
       if (!this.on) return;
       const l = this.g.live, v = this.set.v, t = ac().currentTime;
@@ -75,32 +66,32 @@ export const Mixer = (() => {
     restart() { if (this.on) { this.stop(); this.play(); } }
   }
 
+  /* 直接錄未壓縮的聲音，並記下第一格的時間，親自唱才對得上拍子 */
+  const TAP = `registerProcessor("bs-tap", class extends AudioWorkletProcessor { constructor() { super(); this.b = new Float32Array(1024); this.n = 0; } process([i]) { const x = i[0]; if (!this.n) this.t = currentFrame; if (x) this.b.set(x, this.n); else this.b.fill(0, this.n, this.n + 128); this.n += 128; if (this.n === 1024) { this.port.postMessage({ t: this.t / sampleRate, x: this.b }); this.b = new Float32Array(1024); this.n = 0; } return true; } });`;
   class Recorder {
     async open() {
-      if (!navigator.mediaDevices) throw Error("這個網址不能使用麥克風。請改用上傳音檔。");
+      if (!navigator.mediaDevices?.getUserMedia) throw Error("這個瀏覽器不能使用麥克風，請改用上傳音檔。");
       try {
         // 關掉通話用的處理，否則唱歌會被當成噪音壓掉
         this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
-      } catch (e) {
-        throw Error(e.name === "NotFoundError" ? "找不到麥克風，請接上後再試。" : "瀏覽器沒有允許使用麥克風。請按網址列旁的圖示改成允許。");
-      }
-      await ac().resume();
-      this.an = ac().createAnalyser(); this.an.fftSize = 2048;
-      this.src = ac().createMediaStreamSource(this.stream); this.src.connect(this.an);
-      this.buf = new Float32Array(2048);
+      } catch (e) { throw Error(e.name === "NotFoundError" ? "找不到麥克風，請接上後再試。" : "瀏覽器沒有允許使用麥克風。請按網址列旁的圖示改成允許。"); }
+      try {
+        await ac().resume(); this.c = ac();
+        try { this.src = this.c.createMediaStreamSource(this.stream); } catch { this.c = this.own = new AudioContext(); await this.c.resume(); this.src = this.c.createMediaStreamSource(this.stream); } // 有些瀏覽器不肯混用取樣率
+        if (!this.c.bsTap) { const u = URL.createObjectURL(new Blob([TAP], { type: "text/javascript" })); await this.c.audioWorklet.addModule(u); URL.revokeObjectURL(u); this.c.bsTap = true; }
+        this.node = new AudioWorkletNode(this.c, "bs-tap", { channelCount: 1, channelCountMode: "explicit" }); const mute = this.c.createGain(); mute.gain.value = 0; this.src.connect(this.node).connect(mute).connect(this.c.destination);
+        this.peak = 0; this.parts = null; this.lat = this.stream.getAudioTracks()[0].getSettings().latency || 0;
+        this.node.port.onmessage = ({ data: { t, x } }) => {
+          let p = 0; for (const v of x) p = Math.max(p, Math.abs(v)); this.peak = Math.max(this.peak, p); if (!this.parts) return;
+          if (!this.parts.length) { this.t0 = t + ac().currentTime - this.c.currentTime; this.go?.(); } this.parts.push(x);
+        };
+      } catch (e) { this.close(); throw Error("麥克風沒有準備好，請重新整理再試。"); }
     }
-    start() {
-      const type = ["audio/webm;codecs=opus", "audio/mp4"].find(t => MediaRecorder.isTypeSupported(t));
-      this.mr = new MediaRecorder(this.stream, { mimeType: type, audioBitsPerSecond: 256000 });
-      this.parts = []; this.mr.ondataavailable = e => this.parts.push(e.data);
-      return new Promise(r => { this.mr.onstart = () => { this.t0 = ac().currentTime; r(); }; this.mr.start(); });
-    }
-    get sec() { return ac().currentTime - this.t0; }
-    level() { this.an.getFloatTimeDomainData(this.buf); let p = 0; for (const x of this.buf) p = Math.max(p, Math.abs(x)); return p; }
-    stop() {
-      return new Promise(r => { this.mr.onstop = () => { this.close(); r(new Blob(this.parts, { type: this.mr.mimeType })); }; this.mr.stop(); });
-    }
-    close() { this.stream?.getTracks().forEach(t => t.stop()); this.src?.disconnect(); }
+    start() { this.parts = []; return new Promise((ok, no) => { const t = setTimeout(() => no(Error("麥克風沒有送出聲音，請換一個麥克風再試。")), 4000); this.go = () => { clearTimeout(t); ok(); }; }); }
+    get sec() { return (this.parts?.length || 0) * 1024 / this.c.sampleRate; }
+    level() { const p = this.peak; this.peak = 0; return p; }
+    async stop() { const x = new Float32Array(this.parts.length * 1024); this.parts.forEach((p, i) => x.set(p, i * 1024)); this.parts = null; const sr = this.c.sampleRate; this.close(); return { x, sr, blob: wav([x], sr) }; }
+    close() { this.stream?.getTracks().forEach(t => t.stop()); this.src?.disconnect(); this.node?.disconnect(); this.own?.close(); this.own = null; }
   }
 
   const load = async blob => { try { return await ac().decodeAudioData(await blob.arrayBuffer()); } catch { throw Error("這個音檔讀不出來，請換一個檔案。"); } };
@@ -121,7 +112,7 @@ export const Mixer = (() => {
       g.beginPath(); g.roundRect(i * 5 * d, (h - y) / 2, 3 * d, y, 1.5 * d); g.fill();
     });
   }
-  return { ac, Player, Recorder, load, render, print };
+  return { ac, LOOK, warm: () => verb(ac()), Player, Recorder, load, render, print };
 })();
 
 export function wav(ch, sr) {
@@ -160,7 +151,7 @@ export async function sample(buf) {
 }
 /* 找出有唱歌的段落，每段不超過 max 秒，切在最安靜的地方 */
 export function chunks(x, sr, max) {
-  const e = env(x, sr), loud = [...e].sort((a, b) => a - b)[Math.floor(e.length * .95)] || 0, th = Math.max(.003, loud * .03), S = Math.floor(sr / 20), out = [];
+  const e = env(x, sr), loud = [...e].sort((a, b) => a - b)[Math.max(0, e.length - 1 - Math.min(10, Math.floor(e.length * .01)))] || 0, th = Math.max(.003, loud * .03), S = Math.floor(sr / 20), out = [];
   if (loud < .006) return out;
   for (let i = 0; i < e.length;) {
     let j = Math.min(e.length, i + max * 20);
@@ -171,3 +162,6 @@ export function chunks(x, sr, max) {
   }
   return out;
 }
+
+/* 親自唱的錄音補到夠大聲 */
+export const louder = x => { let p = 0; for (const v of x) p = Math.max(p, Math.abs(v)); const g = p > .001 ? Math.min(12, .8 / p) : 1; return g > 1 ? x.map(v => v * g) : x; };
