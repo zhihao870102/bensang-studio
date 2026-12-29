@@ -235,6 +235,7 @@ async function generate() {
   const words = s.lyrics; await flush(); navigator.storage?.persist?.()?.catch?.(() => { });
   await task("作曲", async (note, sig) => {
     const blob = await AI.compose({ prompt, lyrics: forEngine(words, s.lang === "zh" || s.lang === "yue"), seconds: s.seconds }, note, sig), buf = await Mixer.load(blob);
+    window.countUse?.("歌曲製作：生成");
     const v = { id: DB.uid(), at: Date.now(), no: Math.max(0, ...s.versions.map(x => no(s, x))) + 1, lyrics: words, sec: buf.duration, gender: s.gender, stems: false, takes: [], mix: { ...MIX } };
     try { await DB.audio.put(K("full", v, s), blob); await change(s, o => o.versions.push(structuredClone(v))); }
     catch (e) { DB.audio.delPrefix(K("", v, s)).catch(() => { }); alertBar(e.message + "這首歌已經做好了，先下載下來才不會不見。", ["下載這首", () => save(blob, nameOf(s) + ".wav")]); throw new AI.Stopped(); }
