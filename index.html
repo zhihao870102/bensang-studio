@@ -14,14 +14,14 @@
 <link rel="stylesheet" crossorigin="anonymous" href="https://fonts.googleapis.com/css2?family=Huninn&family=Noto+Sans+TC:wght@400;500&display=swap">
 <link rel="stylesheet" href="css/site.css?v=9">
 <link rel="stylesheet" href="css/theme.css?v=9">
-<link rel="stylesheet" href="css/app.css?v=9">
+<link rel="stylesheet" href="css/app.css?v=10">
 </head>
 <body data-m="lyrics">
-<header><h1 class="site">歌曲製作</h1></header>
+<header><h1 class="site">歌曲製作</h1><button class="plain" id="tour">教學</button></header>
 <main>
   <aside id="side" aria-label="歌曲、聲音與帳號">
     <div id="lib"></div>
-    <section><h2>帳號</h2><p class="dim" id="who"></p><div class="row acts"><button class="plain" id="acct"></button><button class="plain" id="tour">觀看教學</button></div></section>
+    <section><h2>帳號</h2><p class="dim" id="who"></p><div class="row acts"><button class="plain" id="acct"></button></div></section>
     <section><p class="dim">作品只存在這個瀏覽器，清除瀏覽資料會一起消失，完成的歌記得匯出。</p><p class="dim"><span id="ver"></span>，<a href="licenses/">使用的開源專案</a></p></section>
   </aside>
   <div id="head">
@@ -47,7 +47,7 @@
 <dialog id="dlg"></dialog>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="spot" hidden><div class="tip"></div></div>
-<script type="module" src="js/app.js?v=8.1"></script>
+<script type="module" src="js/app.js?v=8.2"></script>
 <noscript>請開啟 JavaScript 才能使用歌曲製作。</noscript>
 </body>
 </html>

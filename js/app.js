@@ -180,7 +180,7 @@ function lenHint() { const e = $("#lh"); if (!e) return; const n = lineCount(), 
 function type(text) { const ta = $("#ly"); ta.focus(); if (!document.execCommand("insertText", false, text)) { ta.setRangeText(text, ta.selectionStart, ta.selectionEnd, "end"); ta.dispatchEvent(new Event("input")); } } // 用瀏覽器的輸入指令，Ctrl+Z 才能復原
 function setupLyrics() {
   $("#secs").innerHTML = '<button id="ai">用 AI 寫歌詞</button><span class="dim">插入段落</span>' + SECS.map(n => `<button class="plain" data-t="${n}" aria-label="插入${n}">${n}</button>`).join("");
-  $("#try").innerHTML = `<p class="dim">寫好歌詞、選好曲風，AI 會作曲，再換成你的聲音。</p><p>也可以從範例開始</p><div class="demos">${DEMOS.map((d, i) => `<button data-d="${i}"><b>${d.title}</b><span>${d.hint}</span></button>`).join("")}</div>`; $$("#try [data-d]").forEach(b => b.onclick = async () => { await demo(b.dataset.d); if (!mem.get("toured")) tour(); });
+  $("#try").innerHTML = `<p class="dim">寫好歌詞、選好曲風，AI 會作曲，再換成你的聲音。</p><p>也可以從範例開始</p><div class="demos">${DEMOS.map((d, i) => `<button data-d="${i}"><b>${d.title}</b><span>${d.hint}</span></button>`).join("")}</div>`; $$("#try [data-d]").forEach(b => b.onclick = async () => { await demo(b.dataset.d); });
   const ta = $("#ly"); let gt; ta.oninput = () => { S.lyrics = ta.value; touch(); $("#try").hidden = !!ta.value; clearTimeout(gt); gt = setTimeout(gutter, 100); }; ta.onscroll = () => $("#gut").scrollTop = $("#rule").scrollTop = ta.scrollTop;
   new ResizeObserver(() => S && gutter()).observe(ta); document.fonts?.ready.then(() => S && gutter()); ta.onfocus = () => document.body.classList.toggle("typing", small() && matchMedia("(pointer:coarse)").matches); ta.onblur = () => document.body.classList.remove("typing");
   window.visualViewport?.addEventListener("resize", () => { if (document.activeElement === ta && small() && matchMedia("(pointer:coarse)").matches) document.body.classList.toggle("typing", visualViewport.height < screen.height * .75); }); // Android 收起鍵盤時不會離開輸入框，下方分頁要自己放回來
@@ -381,7 +381,7 @@ async function loginAsk() {
   drawAcct(); if (await ask(`<h2>登入 Hugging Face</h2><div class="stack"><p>作曲和換聲用的是 Hugging Face 的免費共用顯示卡，每人每天有上限。免費帳號每天約 5 分鐘運算時間，不需要信用卡；沒登入的次數很少，常會直接失敗。</p><p class="dim">這個網站只會看到你的帳號名稱，看不到密碼，也不能動你的檔案。</p>${AI.canLogin ? "" : '<p class="note">這個網址不是正式網站，無法登入。</p>'}</div>`, "前往登入") && AI.canLogin) { await flush(); await AI.login(); }
 }
 function tour() {
-  mem.set("toured", 1); const sm = small(), back = right;
+  const sm = small(), back = right;
   const steps = [["lyrics", ".ed", "一行寫一句，打字後右邊會出現字數，同色的注音代表押韻。沒想法就先點一個範例。"], ["style", "#right", "選類型、情緒和長度，再按最下面的「生成歌曲」。"], [sm ? "lib" : "", "#lib section:last-of-type", "在這裡錄 20 秒清唱，或上傳手機錄音，歌就能換成你的聲音。"], ["voice", "#right", "「換聲」把 AI 歌手換成你，也可以跟著伴奏自己唱。"], ["", sm ? "#head" : "#export", "滿意後按「匯出歌曲」下載 MP3。作品只存在這個瀏覽器，記得下載備份。"]];
   let i = 0; const sp = $("#spot"), tip = $(".tip", sp); cover(true);
   const step = () => {

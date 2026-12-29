@@ -1,7 +1,7 @@
 /* 本嗓 Studio 的版面。資料色只用在音軌波形和押韻標記。 */
 :root { --take: #D9A88C; --backing: #A3B5C2; --guide: #AFBFAA; }
 body { display: grid; grid-template: auto minmax(0, 1fr) auto auto auto / minmax(0, 1fr); height: 100dvh; overflow: hidden; }
-header { padding: 8px 24px; border-bottom: 1px solid var(--line); }
+header { display: flex; align-items: center; justify-content: space-between; padding: 8px 24px; border-bottom: 1px solid var(--line); }
 main { display: grid; grid-template: auto minmax(0, 1fr) / 264px minmax(0, 1fr) 376px; min-height: 0; }
 
 /* 左欄：歌曲、聲音、帳號 */
@@ -203,3 +203,4 @@ header { background: var(--head); border-bottom-color: var(--head); }
 .opts [aria-pressed=true], .ch .m[aria-pressed=true] { background: var(--main); border-color: var(--main); color: var(--on-main); }
 .demos b { color: var(--point); }
 #rule .sec { border-left: 4px solid var(--point); }
+#tour { color: var(--ink); padding: 0 12px; margin-right: -12px; font-size: 15px; }
