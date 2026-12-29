@@ -207,3 +207,5 @@ header { background: var(--head); border-bottom-color: var(--head); }
 
 header .site { display: flex; align-items: center; gap: 9px; }
 header .site img { flex: none; display: block; }
+header .fb { margin-left: auto; min-height: 44px; padding: 0 12px; display: inline-flex; align-items: center; color: var(--ink); font-size: 15px; text-decoration: none; }
+header .fb:hover { text-decoration: underline; text-underline-offset: 4px; }
