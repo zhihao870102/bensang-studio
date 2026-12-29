@@ -104,7 +104,7 @@ export const Mixer = (() => {
     if (isFinite(sec) && sec > 600) throw long();
     try { return { buf: await Promise.race([ac().decodeAudioData(await file.arrayBuffer()), new Promise((_, no) => setTimeout(() => no(Error("slow")), 45000))]), blob: file }; } catch (e) { if (e.message === "slow") throw Error("讀取太久沒有結果。請重新整理網頁再試，或先把錄音剪短。"); }
     const u8 = new Uint8Array(await file.arrayBuffer()), amr = String.fromCharCode(...u8.subarray(0, 5)) === "#!AMR"; if (amr) throw Error("這是通話音質的錄音（AMR），聲音細節太少，換聲不會像。請用手機的錄音程式重錄。");
-    let r; try { const { decode } = await import("./alac.js?v=6"); r = await decode(u8); } catch (e) { throw e.message === "long" ? long() : bad(); } if (!r) throw bad();
+    let r; try { const { decode } = await import("./alac.js?v=7"); r = await decode(u8); } catch (e) { throw e.message === "long" ? long() : bad(); } if (!r) throw bad();
     const b = ac().createBuffer(1, r.x.length, r.rate); b.copyToChannel(r.x, 0); return { buf: b, blob: wav([r.x], r.rate) };
   }
 
@@ -113,15 +113,13 @@ export const Mixer = (() => {
     const d = devicePixelRatio || 1, w = cv.width = cv.clientWidth * d, h = cv.height = cv.clientHeight * d, g = cv.getContext("2d"), a = buf.getChannelData(0);
     const n = Math.floor(w / (5 * d)), step = Math.floor(a.length / n), col = [];
     for (let i = 0; i < n; i++) {
-      let e = 0, z = 0;
-      for (let k = i * step + 4, end = (i + 1) * step; k < end; k += 4) { e += a[k] * a[k]; if (a[k] * a[k - 4] < 0) z++; }
-      col.push([Math.sqrt(e / (step / 4)), z / (step / 4)]);
+      let e = 0; for (let k = i * step, end = (i + 1) * step; k < end; k += 4) e += a[k] * a[k];
+      col.push(Math.sqrt(e / (step / 4)));
     }
-    const mx = Math.max(...col.map(c => c[0]), 1e-4);
-    col.forEach(([e, z], i) => {
-      const y = Math.max(2 * d, Math.pow(e / mx, .7) * h * .94), t = Math.min(1, z * 5);
-      g.fillStyle = `rgb(${240 - 70 * t},${112 + 40 * t},${96 + 140 * t})`;
-      g.beginPath(); g.roundRect(i * 5 * d, (h - y) / 2, 3 * d, y, 1.5 * d); g.fill();
+    const mx = Math.max(...col, 1e-4);
+    col.forEach((e, i) => {
+      const y = Math.max(2 * d, Math.pow(e / mx, .7) * h * .94);
+      g.fillStyle = "#2B4A6F"; g.fillRect(i * 5 * d, (h - y) / 2, 3 * d, y);
     });
   }
   return { ac, LOOK, warm: () => verb(ac()), Player, Recorder, load, open, render, print };

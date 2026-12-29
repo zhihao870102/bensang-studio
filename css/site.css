@@ -1,0 +1,88 @@
+/* 共用視覺風格：色彩、字體、文字層級、按鈕、輸入框、狀態。各頁的版面寫在 app.css。
+   間距只用 8、16、24、40、64px；圓角 0；按鈕和輸入框高 44px。 */
+:root {
+  color-scheme: light;
+  --bg: #F3F4F1; --field: #FFFFFF; --ink: #1F2A30; --dim: #5C676B;
+  --line: #C5CBC8; --edge: #7C878A; --pick: #E3E8EA; --main: #2B4A6F;
+  --title: "Huninn", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  --text: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei UI", "Microsoft JhengHei", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 400 15px/1.6 var(--text); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
+/* 文字 */
+h1, h2, h3, p, ul { margin: 0; }
+h1, h2, h3 { font-weight: 400; }
+b, strong { font-weight: 500; }
+p { font-size: 16px; line-height: 1.7; text-wrap: pretty; }
+.site { font: 400 21px/32px var(--title); }
+.page { font: 400 32px/1.4 var(--title); }
+.name { font: 400 26px/1.4 var(--title); overflow-wrap: anywhere; }
+.label { font: 500 15px/1.6 var(--text); }
+.dim { color: var(--dim); }
+.num { font-size: 14px; font-variant-numeric: tabular-nums; }
+a { color: var(--main); text-underline-offset: 3px; }
+
+/* 按鈕 */
+button, input, select, textarea { font: inherit; color: inherit; border-radius: 0; margin: 0; }
+button { min-height: 44px; padding: 8px 16px; background: var(--field); border: 1px solid var(--edge); cursor: pointer; white-space: nowrap; touch-action: manipulation; }
+button:hover:not(:disabled) { background: var(--pick); }
+button:disabled { color: var(--edge); border-color: var(--line); background: var(--bg); cursor: not-allowed; }
+.go { background: var(--main); border-color: var(--main); color: var(--field); font-weight: 500; }
+.go:hover:not(:disabled) { background: var(--ink); border-color: var(--ink); }
+.go:disabled { background: var(--line); border-color: var(--line); color: var(--dim); }
+.plain { background: none; border-color: transparent; color: var(--main); padding: 8px; }
+.plain:hover:not(:disabled) { background: none; text-decoration: underline; text-underline-offset: 3px; }
+.plain:disabled { background: none; border-color: transparent; }
+.danger { color: var(--dim); }
+:focus-visible { outline: 2px solid var(--main); outline-offset: 2px; }
+
+/* 輸入 */
+input:not([type=range], [type=checkbox]), select, textarea { width: 100%; min-height: 44px; padding: 8px; background: var(--field); border: 1px solid var(--edge); }
+select { appearance: none; padding-right: 32px; background: var(--field) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%235C676B' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 8px center; text-overflow: ellipsis; }
+input::placeholder, textarea::placeholder { color: var(--dim); opacity: 1; }
+label.f { display: block; }
+label.f > span { display: flex; justify-content: space-between; gap: 8px; color: var(--dim); margin-bottom: 8px; }
+label.f b { color: var(--ink); font-variant-numeric: tabular-nums; }
+label.ck { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
+input[type=checkbox] { appearance: none; flex: none; width: 24px; height: 24px; background: var(--field); border: 1px solid var(--edge); display: grid; place-items: center; cursor: pointer; }
+input[type=checkbox]:checked { background: var(--main); border-color: var(--main); }
+input[type=checkbox]:checked::before { content: ""; width: 7px; height: 13px; border: solid var(--field); border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); }
+
+/* 滑桿：一條刻度線和一支指標 */
+input[type=range] { appearance: none; display: block; width: 100%; height: 44px; background: none; cursor: pointer; --c: var(--main); }
+input[type=range]::-webkit-slider-runnable-track { height: 2px; background: var(--edge); }
+input[type=range]::-webkit-slider-thumb { appearance: none; width: 8px; height: 24px; margin-top: -11px; background: var(--c); border: 0; border-radius: 0; }
+input[type=range]::-moz-range-track { height: 2px; background: var(--edge); }
+input[type=range]::-moz-range-thumb { width: 8px; height: 24px; background: var(--c); border: 0; border-radius: 0; }
+
+/* 並列選項 */
+.opts { display: grid; padding: 0 1px 1px 0; }
+.opts button { margin: 0 -1px -1px 0; padding: 8px; background: var(--bg); border-color: var(--line); }
+.opts [aria-pressed=true] { position: relative; background: var(--pick); border-color: var(--main); color: var(--main); font-weight: 500; }
+
+/* 排列 */
+.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sp { flex: 1; }
+.stack > * + * { margin-top: 24px; }
+.near > * + * { margin-top: 8px; }
+
+/* 狀態：尚無資料、處理中、完成、錯誤，都用文字標明，不靠顏色分辨 */
+.none b { display: block; }
+.none { color: var(--dim); }
+.none b { color: var(--ink); }
+.strip { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; padding: 8px 24px; border-top: 1px solid var(--edge); background: var(--field); }
+.strip b { flex: none; }
+.strip p { flex: 1; min-width: 200px; font-size: 15px; line-height: 1.6; }
+.err { margin-top: 8px; padding-left: 8px; border-left: 2px solid var(--ink); font-size: 15px; line-height: 1.6; font-weight: 500; }
+.err:empty { display: none; }
+.note { padding: 16px; background: var(--field); border: 1px solid var(--edge); }
+.note .row { margin-top: 8px; }
+
+/* 對話框 */
+dialog { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 24px; background: var(--bg); color: var(--ink); border: 1px solid var(--edge); border-radius: 0; }
+dialog::backdrop { background: rgb(243 244 241 / .86); }
+dialog h2 { font: 400 26px/1.4 var(--title); overflow-wrap: anywhere; margin-bottom: 16px; }
+.end { margin-top: 24px; }

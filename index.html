@@ -4,27 +4,33 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#F3F4F1">
 <meta name="description" content="寫歌詞、選曲風，讓 AI 作曲，再用你自己的聲音唱出來。">
 <title>本嗓 Studio</title>
 <link rel="icon" href="icon.svg">
-<link rel="stylesheet" href="css/app.css?v=6">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" crossorigin="anonymous" href="https://fonts.googleapis.com/css2?family=Huninn&family=Noto+Sans+TC:wght@400;500&display=swap">
+<link rel="stylesheet" href="css/site.css?v=7">
+<link rel="stylesheet" href="css/app.css?v=7">
 </head>
 <body data-m="lyrics">
-<header>
-  <button class="brand" id="home" aria-label="回到開始畫面"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 14v4M10.5 9v14M16 4v24M21.5 10v12M27 14v4"/></svg><span>本嗓</span></button>
-  <input id="title" maxlength="80" placeholder="未命名的歌" aria-label="歌名">
-  <span id="saved" class="dim small" role="status"></span>
-  <span class="sp"></span>
-  <button class="ghost" id="tour">教學</button>
-  <button class="ghost" id="acct"></button>
-  <button id="export" disabled>匯出</button>
-</header>
+<header><h1 class="site">本嗓 Studio</h1></header>
 <main>
-  <aside id="lib" data-pane="lib" aria-label="歌曲與聲音"></aside>
-  <section id="lyr" data-pane="lyrics" aria-label="歌詞">
+  <aside id="side" aria-label="歌曲、聲音與帳號">
+    <div id="lib"></div>
+    <section><h2>帳號</h2><p class="dim" id="who"></p><div class="row acts"><button class="plain" id="acct"></button><button class="plain" id="tour">觀看教學</button></div></section>
+    <section><p class="dim">作品只存在這個瀏覽器，清除瀏覽資料會一起消失，完成的歌記得匯出。</p><p class="dim"><span id="ver"></span>，<a href="licenses/">使用的開源專案</a></p></section>
+  </aside>
+  <div id="head">
+    <input id="title" maxlength="80" placeholder="未命名的歌" aria-label="歌名" autocomplete="off">
+    <span id="saved" class="dim" role="status"></span>
+    <button id="export" disabled>匯出歌曲</button>
+  </div>
+  <section id="lyr" aria-label="歌詞">
     <div class="bar" id="secs"></div>
-    <div class="ed"><div id="mir" aria-hidden="true"></div><textarea id="ly" spellcheck="false" aria-label="歌詞" placeholder="一行寫一句，右邊會顯示字數和韻腳"></textarea><div id="gut" aria-hidden="true"></div><div id="try" hidden></div></div>
+    <div class="ed"><div class="th" aria-hidden="true"><span>歌詞</span><span>字數</span><span>韻腳</span></div><div id="rule" aria-hidden="true"></div><div id="mir" aria-hidden="true"></div><textarea id="ly" spellcheck="false" aria-label="歌詞" placeholder="在這裡寫第一行歌詞"></textarea><div id="gut" aria-hidden="true"></div><div id="try" hidden></div></div>
   </section>
   <section id="right" aria-label="設定">
     <div class="tabs" role="tablist"><button role="tab" data-r="style">曲風</button><button role="tab" data-r="voice">換聲</button><button role="tab" data-r="mix">混音</button></div>
@@ -32,16 +38,15 @@
     <div id="cta"></div>
   </section>
 </main>
-<div id="alert" role="alert" hidden></div>
+<div id="alert" class="strip" role="alert" hidden></div>
 <footer id="dock" hidden></footer>
-<div id="task" hidden role="status"><span id="tnote"></span><button class="ghost" id="tstop">取消</button><i id="tbar"></i></div>
+<div id="task" class="strip" hidden role="status"><b>處理中</b><span id="tnote"></span><button class="plain" id="tstop">取消</button><i id="tbar"></i></div>
 <nav id="mnav" aria-label="切換畫面"><button data-m="lib">作品</button><button data-m="lyrics">歌詞</button><button data-m="style">曲風</button><button data-m="voice">換聲</button><button data-m="mix">混音</button></nav>
-<div id="welcome" hidden></div>
 <div id="sing" role="dialog" aria-modal="true" aria-label="跟著伴奏唱" hidden></div>
 <dialog id="dlg"></dialog>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="spot" hidden><div class="tip"></div></div>
-<script type="module" src="js/app.js?v=6"></script>
+<script type="module" src="js/app.js?v=7"></script>
 <noscript>請開啟 JavaScript 才能使用本嗓。</noscript>
 </body>
 </html>
