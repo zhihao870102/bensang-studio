@@ -2,6 +2,7 @@
    要改深淺，先調 --bg 和 --field，再確認文字對比仍有 4.5 以上。 */
 :root {
   color-scheme: dark;
+  scrollbar-color: #9FABB0 #46525A;
   --bg: #46525A; --field: #4E5B63; --ink: #F3F4F1; --dim: #D3D9D9;
   --line: #65727A; --edge: #9FABB0; --pick: #5B6971; --main: #C3D9EC;
   --on-main: #1F2A30; --main-over: #F3F4F1; --picked: #F3F4F1; --veil: 70 82 90;
