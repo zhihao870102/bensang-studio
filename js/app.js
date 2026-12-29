@@ -378,7 +378,7 @@ async function pick(s) {
 }
 function drawAcct() { const a = AI.account(), b = $("#acct"); $("#who").textContent = a ? `已登入 Hugging Face：${a.name}` : "尚未登入 Hugging Face。登入後，每天可用的免費次數較多。"; b.textContent = a ? "登出" : "登入 Hugging Face"; b.onclick = async () => { if (!AI.account()) return loginAsk(); if (await ask(`<h2>${esc(a.name)}</h2><p class="dim">已用你的 Hugging Face 帳號計算每日免費額度。登出不會刪掉作品。</p>`, "登出")) { AI.logout(); drawAcct(); drawRight(); } }; }
 async function loginAsk() {
-  drawAcct(); if (await ask(`<h2>登入 Hugging Face</h2><div class="stack"><p>作曲和換聲用的是 Hugging Face 的免費共用顯示卡，每人每天有上限。免費帳號每天約 5 分鐘運算時間，不需要信用卡；沒登入的次數很少，常會直接失敗。</p><p class="dim">本嗓只會看到你的帳號名稱，看不到密碼，也不能動你的檔案。</p>${AI.canLogin ? "" : '<p class="note">這個網址不是正式網站，無法登入。</p>'}</div>`, "前往登入") && AI.canLogin) { await flush(); await AI.login(); }
+  drawAcct(); if (await ask(`<h2>登入 Hugging Face</h2><div class="stack"><p>作曲和換聲用的是 Hugging Face 的免費共用顯示卡，每人每天有上限。免費帳號每天約 5 分鐘運算時間，不需要信用卡；沒登入的次數很少，常會直接失敗。</p><p class="dim">這個網站只會看到你的帳號名稱，看不到密碼，也不能動你的檔案。</p>${AI.canLogin ? "" : '<p class="note">這個網址不是正式網站，無法登入。</p>'}</div>`, "前往登入") && AI.canLogin) { await flush(); await AI.login(); }
 }
 function tour() {
   mem.set("toured", 1); const sm = small(), back = right;
@@ -393,7 +393,7 @@ function tour() {
     $("#ts").onclick = end; $("#tn").onclick = () => ++i < steps.length ? step() : end(); $("#tn").focus();
   }, end = () => { sp.hidden = true; cover(false); removeEventListener("keydown", key); if (sm) pane("lyrics"); else setRight(back); }, key = e => e.key === "Escape" && end(); addEventListener("keydown", key); step();
 }
-$("#tour").onclick = tour; $("#ver").textContent = "本嗓 Studio " + VERSION;
+$("#tour").onclick = tour; $("#ver").textContent = "歌曲製作 " + VERSION;
 $$("[data-r]").forEach((b, i, a) => { b.onclick = () => setRight(b.dataset.r); b.onkeydown = e => { const k = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (k) { const n = a[(i + k + a.length) % a.length]; n.focus(); setRight(n.dataset.r); } }; }); $$("#mnav button").forEach(b => b.onclick = () => pane(b.dataset.m));
 addEventListener("beforeunload", e => { if (busy || singing) e.preventDefault(); }); for (const n of ["visibilitychange", "pagehide"]) addEventListener(n, () => flush().catch(() => { })); addEventListener("focus", () => S && drawAcct());
 
@@ -407,6 +407,6 @@ addEventListener("beforeunload", e => { if (busy || singing) e.preventDefault();
     drawAcct(); setupLyrics(); $$("[data-r]").forEach(b => b.setAttribute("aria-selected", b.dataset.r === right)); pane0(); await pick(songs.find(s => s.id === mem.get("song")) || songs[0] || blank()); if (d && !o && d.t > Date.now() - 6e4 && d.lyrics) { await pick({ ...blank(), ...d, versions: [], fresh: false }); dirty = true; await flush(); } else if (restored) { dirty = true; await flush(); }
     if (!/Chrome|Chromium|Firefox/.test(navigator.userAgent)) DB.lasting().then(ok => ok || alertBar("這是無痕視窗或 App 內建的瀏覽器，關掉後作品會消失。請改用 Safari 的一般分頁，或完成後馬上匯出。", null, "請留意"));
     if (msg) toast(msg + (AI.account() ? "按「生成歌曲」就可以開始。" : ""));
-  } catch (e) { console.error(e); document.body.innerHTML = `<div class="stop"><h1 class="page">本嗓打不開</h1><p>${esc(e.message || "")} 請允許這個網站儲存資料，或改用一般（非無痕）視窗，再重新整理。</p></div>`; }
+  } catch (e) { console.error(e); document.body.innerHTML = `<div class="stop"><h1 class="page">歌曲製作打不開</h1><p>${esc(e.message || "")} 請允許這個網站儲存資料，或改用一般（非無痕）視窗，再重新整理。</p></div>`; }
 })();
 function pane0() { document.body.dataset.m = "lyrics"; $$("#mnav button").forEach(b => b.toggleAttribute("aria-current", b.dataset.m === "lyrics")); }
