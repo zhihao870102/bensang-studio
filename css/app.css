@@ -204,3 +204,6 @@ header { background: var(--head); border-bottom-color: var(--head); }
 .demos b { color: var(--point); }
 #rule .sec { border-left: 4px solid var(--point); }
 #tour { color: var(--ink); padding: 0 12px; margin-right: -12px; font-size: 15px; }
+
+header .site { display: flex; align-items: center; gap: 9px; }
+header .site img { flex: none; display: block; }
