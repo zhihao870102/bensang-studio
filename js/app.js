@@ -1,8 +1,8 @@
-import * as DB from "./store.js?v=7";
-import { analyze, brief, forEngine, LANG } from "./lyrics.js?v=7";
-import { Mixer, sample, best, wav, mp3, louder } from "./audio.js?v=7";
-import * as AI from "./engine.js?v=7";
-const VERSION = "v7";
+import * as DB from "./store.js?v=8";
+import { analyze, brief, forEngine, LANG } from "./lyrics.js?v=8";
+import { Mixer, sample, best, wav, mp3, louder } from "./audio.js?v=8";
+import * as AI from "./engine.js?v=8";
+const VERSION = "v8";
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt() + ";");
 const mmss = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
@@ -27,6 +27,8 @@ function ask(html, ok, no = "取消") {
   return new Promise(r => { $$("button[value]", d).forEach(b => b.onclick = () => d.close(b.value)); d.onclose = () => { d.onclose = null; r(d.returnValue); }; }).then(v => v === "y" ? true : v === "n" ? false : null);
 }
 const cover = on => ["main", "#dock", "#mnav", "#task"].forEach(q => $(q).inert = on); // 蓋住整頁的畫面開著時，背後不能操作
+
+const tones = e => { const s = getComputedStyle(e); return Object.fromEntries(["take", "backing", "guide", "ink"].map(k => [k, s.getPropertyValue("--" + k).trim()])); }; // 畫布的顏色跟著樣式檔走
 
 /* ---------- 狀態 ---------- */
 let songs = [], voices = [], S, V, P, right = "style", singing = null;
@@ -139,10 +141,10 @@ function recordVoice(init, ibuf) {
   d.onclose = () => { d.onclose = d.oncancel = null; gone = true; on = false; rec?.close(); pv.pause(); if (url) URL.revokeObjectURL(url); if (blob && !saved) alertBar("剛才的錄音還沒儲存。", ["回去儲存", () => recordVoice(blob, buf)], "尚未儲存"); };
   const leave = () => { if (!blob && !on) return d.close(); if (on) finish(); $("#qx").hidden = false; $("#ft").hidden = true; $("#qx").scrollIntoView({ block: "nearest" }); };
   d.oncancel = e => { e.preventDefault(); leave(); }; $("#cl").onclick = leave; $("#q1").onclick = () => { $("#qx").hidden = true; $("#ft").hidden = false; }; $("#q2").onclick = () => { blob = null; d.close(); };
-  const cv = $("#lv"), g = cv.getContext("2d"), have = (b, bf) => { blob = b; buf = bf; at = 0; const long = buf && buf.duration > 28; $("#sgm").hidden = !long; $(".rec", d).hidden = !!buf; if (long) { const r = $("#ar"); r.max = Math.floor(buf.duration - 10); r.value = at = Math.min(best(buf), +r.max); seg(); } if (url) URL.revokeObjectURL(url); $("#pv").src = url = URL.createObjectURL(b); $("#af").hidden = $("#sv").hidden = false; $("#af").scrollIntoView({ block: "nearest" }); };
+  const cv = $("#lv"), g = cv.getContext("2d"), C = tones(cv), have = (b, bf) => { blob = b; buf = bf; at = 0; const long = buf && buf.duration > 28; $("#sgm").hidden = !long; $(".rec", d).hidden = !!buf; if (long) { const r = $("#ar"); r.max = Math.floor(buf.duration - 10); r.value = at = Math.min(best(buf), +r.max); seg(); } if (url) URL.revokeObjectURL(url); $("#pv").src = url = URL.createObjectURL(b); $("#af").hidden = $("#sv").hidden = false; $("#af").scrollIntoView({ block: "nearest" }); };
   const seg = () => { const z = Math.min(at + 25, buf.duration); $("#at").textContent = `${mmss(at)} 到 ${mmss(z)}`; $("#ar").setAttribute("aria-valuetext", $("#at").textContent); }, cue = () => { try { pv.currentTime = at; } catch { } };
   $("#ar").oninput = e => { at = +e.target.value; seg(); err(0, ""); cue(); }; $("#ar").onchange = () => { cue(); pv.play().catch(() => { }); }; pv.onloadedmetadata = () => { if (at) cue(); }; let was = 0; pv.ontimeupdate = () => { const t = pv.currentTime, z = at + 25; if (!$("#sgm").hidden && was < z && t >= z && t < z + 1) { pv.pause(); cue(); } was = t; };
-  const paint = () => { const r = devicePixelRatio || 1, w = cv.width = cv.clientWidth * r, h = cv.height = cv.clientHeight * r, n = Math.floor(w / (6 * r)); hist.slice(-n).forEach((p, i, a) => { const y = Math.max(3 * r, p * h * .9); g.fillStyle = p > .97 ? "#1F2A30" : "#2B4A6F"; g.fillRect(w - (a.length - i) * 6 * r, (h - y) / 2, 3 * r, y); }); };
+  const paint = () => { const r = devicePixelRatio || 1, w = cv.width = cv.clientWidth * r, h = cv.height = cv.clientHeight * r, n = Math.floor(w / (6 * r)); hist.slice(-n).forEach((p, i, a) => { const y = Math.max(3 * r, p * h * .9); g.fillStyle = p > .97 ? C.backing : C.take; g.fillRect(w - (a.length - i) * 6 * r, (h - y) / 2, 3 * r, y); }); };
   async function finish() { if (!on) return; on = false; $("#ub").disabled = false; rb.textContent = "重新錄音"; rb.classList.remove("on"); have((await rec.stop()).blob); }
   act(rb, async () => {
     if (on) return finish(); err(0, ""); P?.stop(); pv.pause();
@@ -165,7 +167,7 @@ function recordVoice(init, ibuf) {
 }
 
 /* ---------- 歌詞 ---------- */
-const COL = ["#2B4A6F", "#8A6B3D", "#4F7A5E", "#7A4B6B", "#A0603A", "#3D7C86", "#6B6F2E", "#5B5A91"]; // 押韻分組的標記色
+const COL = ["#C3D9EC", "#EBC88F", "#A8DDB8", "#EDBBDA", "#F5B69A", "#9ADDE4", "#DDE08F", "#CBC9F5"]; // 押韻分組的標記色
 function gutter() {
   const ta = $("#ly"), r = analyze(ta.value), c = {}, mir = $("#mir"); r.forEach(x => x.r && (c[x.r] = (c[x.r] || 0) + 1)); const o = Object.keys(c).filter(k => c[k] > 1).sort((a, b) => c[b] - c[a]);
   mir.style.width = ta.clientWidth + "px"; mir.innerHTML = ta.value.split("\n").map(l => `<div>${esc(l) || "&nbsp;"}</div>`).join(""); const h = [...mir.children].map(e => e.offsetHeight); mir.textContent = "";
@@ -342,7 +344,7 @@ async function pickVer(v, stay) {
   } catch { if (me === ticket) (($("#pl").textContent = "無法播放"), alertBar("這個版本的音檔讀不出來，可能被瀏覽器清掉了。")); return; }
   if (me !== ticket) return; Mixer.warm();
   P = new Mixer.Player(set); P.take = t; carry = null; if (was) { P.pos = Math.min(was.pos, P.dur - .1); if (was.on) P.play(); } gate(); $("#pl").disabled = false; act($("#pl"), async () => P && (P.on ? P.stop() : P.play()));
-  const cv = $("#wave"), g = cv.getContext("2d"); let icon = null, drag = false;
+  const cv = $("#wave"), g = cv.getContext("2d"); let icon = null, drag = false; const C = tones(cv);
   const peak = (buf, off, n) => { const a = buf.getChannelData(0), sr = buf.sampleRate, q = P.dur / n; return Float32Array.from({ length: n }, (_, i) => { let m = 0; const s0 = Math.floor((i * q - off) * sr), e = Math.min(a.length, s0 + q * sr); for (let k = Math.max(0, s0); k < e; k += 12) m = Math.max(m, Math.abs(a[k])); return m; }); };
   const me2 = P; (function tick() {
     if (P !== me2 || !cv.isConnected) return; requestAnimationFrame(tick); if (!cv.clientWidth) return; const d = devicePixelRatio || 1, W = Math.round(cv.clientWidth * d), H = Math.round(cv.clientHeight * d), n = Math.max(1, Math.floor(cv.clientWidth / 4));
@@ -350,7 +352,7 @@ async function pickVer(v, stay) {
     if (P.on && P.now >= P.dur - .02 && !drag) { P.stop(); P.pos = 0; }
     if (icon !== P.on) { icon = P.on; $("#pl").textContent = icon ? "暫停" : "播放"; }
     g.clearRect(0, 0, W, H); const pos = P.now / P.dur, rows = P.peaks.length;
-    P.peaks.forEach((pk, r) => { const cy = H * (r + .5) / rows, c = t ? (r ? "#8A6B3D" : "#2B4A6F") : "#4F6F61"; pk.forEach((m, i) => { const h = Math.max(1.5 * d, m * H / rows * .92); g.globalAlpha = i / n < pos ? 1 : .38; g.fillStyle = c; g.fillRect(i * 4 * d, cy - h / 2, 2.6 * d, h); }); }); g.globalAlpha = 1; g.fillStyle = "#1F2A30"; g.fillRect(pos * W - d / 2, 0, 1.5 * d, H);
+    P.peaks.forEach((pk, r) => { const cy = H * (r + .5) / rows, c = t ? (r ? C.backing : C.take) : C.guide; pk.forEach((m, i) => { const h = Math.max(1.5 * d, m * H / rows * .92); g.globalAlpha = i / n < pos ? 1 : .38; g.fillStyle = c; g.fillRect(i * 4 * d, cy - h / 2, 2.6 * d, h); }); }); g.globalAlpha = 1; g.fillStyle = C.ink; g.fillRect(pos * W - d / 2, 0, 1.5 * d, H);
     const x = `${mmss(P.now)} / ${mmss(P.dur)}`; if ($("#tm").textContent !== x) { $("#tm").textContent = x; cv.setAttribute("aria-valuemax", Math.round(P.dur)); cv.setAttribute("aria-valuenow", Math.round(P.now)); }
   })();
   cv.onpointerdown = e => { cv.setPointerCapture(e.pointerId); drag = true; const f = x => P?.seek(x.offsetX / cv.clientWidth * P.dur); f(e); cv.onpointermove = f; cv.onpointerup = cv.onpointercancel = () => { drag = false; cv.onpointermove = null; }; };

@@ -1,5 +1,5 @@
 /* 本嗓 Studio 的版面。資料色只用在音軌波形和押韻標記。 */
-:root { --take: #2B4A6F; --backing: #8A6B3D; --guide: #4F6F61; }
+:root { --take: #C3D9EC; --backing: #E3C08A; --guide: #A9D3BB; }
 body { display: grid; grid-template: auto minmax(0, 1fr) auto auto auto / minmax(0, 1fr); height: 100dvh; overflow: hidden; }
 header { padding: 8px 24px; border-bottom: 1px solid var(--line); }
 main { display: grid; grid-template: auto minmax(0, 1fr) / 264px minmax(0, 1fr) 376px; min-height: 0; }
@@ -12,7 +12,7 @@ main { display: grid; grid-template: auto minmax(0, 1fr) / 264px minmax(0, 1fr) 
 #side p { font-size: 15px; line-height: 1.6; }
 .items { border-top: 1px solid var(--line); margin-top: 8px; }
 .item { display: flex; align-items: center; border-bottom: 1px solid var(--line); }
-.item[data-on] { background: var(--pick); }
+.item[data-on] { background: var(--pick); --dim: var(--ink); }
 .item > button:first-child { flex: 1; min-width: 0; padding: 8px; text-align: left; background: none; border: 0; overflow: hidden; text-overflow: ellipsis; }
 .item > button:first-child:hover { background: var(--pick); }
 .item[data-on] > button:first-child { font-weight: 500; }
@@ -43,7 +43,7 @@ main { display: grid; grid-template: auto minmax(0, 1fr) / 264px minmax(0, 1fr) 
 #gut { position: relative; grid-area: 2 / 2; overflow: hidden; padding: 0 8px 64px 0; font-size: 14px; color: var(--dim); font-variant-numeric: tabular-nums; }
 #gut div { min-height: 36px; display: grid; grid-template-columns: 40px 40px; gap: 8px; justify-content: end; align-items: start; line-height: 36px; text-align: right; }
 #gut b { justify-self: end; font-weight: 400; line-height: 34px; border-bottom: 2px solid transparent; }
-#gut b[data-c] { color: var(--ink); font-weight: 500; border-color: var(--c); }
+#gut b[data-c] { color: var(--c); font-weight: 500; border-color: var(--c); }
 #try { position: absolute; left: 16px; right: 16px; top: 88px; bottom: 0; overflow: auto; padding-bottom: 16px; }
 #try p + p { margin-top: 24px; }
 .demos { margin-top: 8px; border-top: 1px solid var(--line); }
@@ -72,7 +72,7 @@ details[open] > summary { margin-bottom: 16px; }
 .ch > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ch output { font-size: 14px; color: var(--dim); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ch .m { padding: 8px 0; background: none; border-color: transparent; color: var(--dim); }
-.ch .m[aria-pressed=true] { background: var(--pick); color: var(--main); font-weight: 500; }
+.ch .m[aria-pressed=true] { background: var(--pick); color: var(--picked); font-weight: 500; }
 .ch.backing input { --c: var(--backing); }
 .ch.guide input, .ch.full input { --c: var(--guide); }
 .ch.take input { --c: var(--take); }
@@ -105,6 +105,8 @@ details[open] > summary { margin-bottom: 16px; }
 .rec canvas { display: block; width: 100%; height: 100%; }
 .rec .time { position: absolute; left: 8px; top: 8px; }
 audio { display: block; width: 100%; height: 44px; }
+audio::-webkit-media-controls-enclosure { border-radius: 0; background: var(--field); }
+audio::-webkit-media-controls-panel { background: var(--field); }
 pre.pr { margin: 0; max-height: 232px; overflow: auto; padding: 16px; background: var(--field); border: 1px solid var(--line); font: 400 15px/1.6 var(--text); white-space: pre-wrap; }
 
 /* 跟著伴奏唱：字放大到標題級，站著唱也看得清楚 */
@@ -117,7 +119,7 @@ pre.pr { margin: 0; max-height: 232px; overflow: auto; padding: 16px; background
 #sing .ly { overflow: auto; padding: 64px 24px 40vh; font-size: 32px; line-height: 1.8; font-weight: 500; }
 #sing .ly > * { max-width: 720px; margin: 0 auto; }
 #sing .ly i { display: block; padding-top: 24px; font-style: normal; font-size: 15px; font-weight: 400; color: var(--dim); }
-#sing .cnt { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(243 244 241 / .92); color: var(--main); font-size: 32px; font-weight: 500; font-variant-numeric: tabular-nums; pointer-events: none; }
+#sing .cnt { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(var(--veil) / .92); color: var(--main); font-size: 32px; font-weight: 500; font-variant-numeric: tabular-nums; pointer-events: none; }
 #sing .mt { flex: 1; min-width: 120px; max-width: 320px; height: 8px; background: var(--line); }
 #sing .mt i { display: block; width: 0; height: 100%; background: var(--main); }
 

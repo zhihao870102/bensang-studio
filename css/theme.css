@@ -1,0 +1,9 @@
+/* 本嗓的配色：灰藍，比一般音樂軟體淺。只換顏色，字體、間距、按鈕都沿用 site.css。
+   要改深淺，先調 --bg 和 --field，再確認文字對比仍有 4.5 以上。 */
+:root {
+  color-scheme: dark;
+  --bg: #46525A; --field: #4E5B63; --ink: #F3F4F1; --dim: #D3D9D9;
+  --line: #65727A; --edge: #9FABB0; --pick: #5B6971; --main: #C3D9EC;
+  --on-main: #1F2A30; --main-over: #F3F4F1; --picked: #F3F4F1; --veil: 70 82 90;
+  --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23F3F4F1' stroke-width='1.5'/%3E%3C/svg%3E");
+}

@@ -4,6 +4,8 @@
   color-scheme: light;
   --bg: #F3F4F1; --field: #FFFFFF; --ink: #1F2A30; --dim: #5C676B;
   --line: #C5CBC8; --edge: #7C878A; --pick: #E3E8EA; --main: #2B4A6F;
+  --on-main: #FFFFFF; --main-over: #1F2A30; --picked: #2B4A6F; --veil: 243 244 241;
+  --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%235C676B' stroke-width='1.5'/%3E%3C/svg%3E");
   --title: "Huninn", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
   --text: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei UI", "Microsoft JhengHei", system-ui, sans-serif;
 }
@@ -29,9 +31,9 @@ a { color: var(--main); text-underline-offset: 3px; }
 button, input, select, textarea { font: inherit; color: inherit; border-radius: 0; margin: 0; }
 button { min-height: 44px; padding: 8px 16px; background: var(--field); border: 1px solid var(--edge); cursor: pointer; white-space: nowrap; touch-action: manipulation; }
 button:hover:not(:disabled) { background: var(--pick); }
-button:disabled { color: var(--edge); border-color: var(--line); background: var(--bg); cursor: not-allowed; }
-.go { background: var(--main); border-color: var(--main); color: var(--field); font-weight: 500; }
-.go:hover:not(:disabled) { background: var(--ink); border-color: var(--ink); }
+button:disabled { color: var(--dim); border-color: var(--line); background: var(--bg); cursor: not-allowed; }
+.go { background: var(--main); border-color: var(--main); color: var(--on-main); font-weight: 500; }
+.go:hover:not(:disabled) { background: var(--main-over); border-color: var(--main-over); }
 .go:disabled { background: var(--line); border-color: var(--line); color: var(--dim); }
 .plain { background: none; border-color: transparent; color: var(--main); padding: 8px; }
 .plain:hover:not(:disabled) { background: none; text-decoration: underline; text-underline-offset: 3px; }
@@ -41,7 +43,7 @@ button:disabled { color: var(--edge); border-color: var(--line); background: var
 
 /* 輸入 */
 input:not([type=range], [type=checkbox]), select, textarea { width: 100%; min-height: 44px; padding: 8px; background: var(--field); border: 1px solid var(--edge); }
-select { appearance: none; padding-right: 32px; background: var(--field) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%235C676B' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 8px center; text-overflow: ellipsis; }
+select { appearance: none; padding-right: 32px; background: var(--field) var(--arrow) no-repeat right 8px center; text-overflow: ellipsis; }
 input::placeholder, textarea::placeholder { color: var(--dim); opacity: 1; }
 label.f { display: block; }
 label.f > span { display: flex; justify-content: space-between; gap: 8px; color: var(--dim); margin-bottom: 8px; }
@@ -49,7 +51,7 @@ label.f b { color: var(--ink); font-variant-numeric: tabular-nums; }
 label.ck { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
 input[type=checkbox] { appearance: none; flex: none; width: 24px; height: 24px; background: var(--field); border: 1px solid var(--edge); display: grid; place-items: center; cursor: pointer; }
 input[type=checkbox]:checked { background: var(--main); border-color: var(--main); }
-input[type=checkbox]:checked::before { content: ""; width: 7px; height: 13px; border: solid var(--field); border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); }
+input[type=checkbox]:checked::before { content: ""; width: 7px; height: 13px; border: solid var(--on-main); border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); }
 
 /* 滑桿：一條刻度線和一支指標 */
 input[type=range] { appearance: none; display: block; width: 100%; height: 44px; background: none; cursor: pointer; --c: var(--main); }
@@ -61,7 +63,7 @@ input[type=range]::-moz-range-thumb { width: 8px; height: 24px; background: var(
 /* 並列選項 */
 .opts { display: grid; padding: 0 1px 1px 0; }
 .opts button { margin: 0 -1px -1px 0; padding: 8px; background: var(--bg); border-color: var(--line); }
-.opts [aria-pressed=true] { position: relative; background: var(--pick); border-color: var(--main); color: var(--main); font-weight: 500; }
+.opts [aria-pressed=true] { position: relative; background: var(--pick); border-color: var(--main); color: var(--picked); font-weight: 500; }
 
 /* 排列 */
 .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -83,6 +85,6 @@ input[type=range]::-moz-range-thumb { width: 8px; height: 24px; background: var(
 
 /* 對話框 */
 dialog { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 24px; background: var(--bg); color: var(--ink); border: 1px solid var(--edge); border-radius: 0; }
-dialog::backdrop { background: rgb(243 244 241 / .86); }
+dialog::backdrop { background: rgb(var(--veil) / .86); }
 dialog h2 { font: 400 26px/1.4 var(--title); overflow-wrap: anywhere; margin-bottom: 16px; }
 .end { margin-top: 24px; }
