@@ -102,9 +102,9 @@ export const Mixer = (() => {
     if (file.size > 150e6) throw Error("這個檔案太大，請先在手機剪短再上傳。");
     const u = URL.createObjectURL(file), el = new Audio(), sec = await new Promise(r => { const t = setTimeout(() => r(0), 3000); el.onloadedmetadata = () => { clearTimeout(t); r(el.duration); }; el.onerror = () => { clearTimeout(t); r(0); }; el.preload = "metadata"; el.src = u; }); el.removeAttribute("src"); URL.revokeObjectURL(u);
     if (isFinite(sec) && sec > 600) throw long();
-    try { return { buf: await ac().decodeAudioData(await file.arrayBuffer()), blob: file }; } catch { }
+    try { return { buf: await Promise.race([ac().decodeAudioData(await file.arrayBuffer()), new Promise((_, no) => setTimeout(() => no(Error("slow")), 45000))]), blob: file }; } catch (e) { if (e.message === "slow") throw Error("讀取太久沒有結果。請重新整理網頁再試，或先把錄音剪短。"); }
     const u8 = new Uint8Array(await file.arrayBuffer()), amr = String.fromCharCode(...u8.subarray(0, 5)) === "#!AMR"; if (amr) throw Error("這是通話音質的錄音（AMR），聲音細節太少，換聲不會像。請用手機的錄音程式重錄。");
-    let r; try { const { decode } = await import("./alac.js?v=5"); r = await decode(u8); } catch (e) { throw e.message === "long" ? long() : bad(); } if (!r) throw bad();
+    let r; try { const { decode } = await import("./alac.js?v=6"); r = await decode(u8); } catch (e) { throw e.message === "long" ? long() : bad(); } if (!r) throw bad();
     const b = ac().createBuffer(1, r.x.length, r.rate); b.copyToChannel(r.x, 0); return { buf: b, blob: wav([r.x], r.rate) };
   }
 

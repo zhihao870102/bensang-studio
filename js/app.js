@@ -1,8 +1,8 @@
-import * as DB from "./store.js?v=5";
-import { analyze, brief, forEngine, LANG } from "./lyrics.js?v=5";
-import { Mixer, sample, best, wav, mp3, louder } from "./audio.js?v=5";
-import * as AI from "./engine.js?v=5";
-const VERSION = "v5";
+import * as DB from "./store.js?v=6";
+import { analyze, brief, forEngine, LANG } from "./lyrics.js?v=6";
+import { Mixer, sample, best, wav, mp3, louder } from "./audio.js?v=6";
+import * as AI from "./engine.js?v=6";
+const VERSION = "v6";
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt() + ";");
 const mmss = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
@@ -124,7 +124,7 @@ function showVoice(v) {
 /* ---------- 錄下聲音 ---------- */
 const uploadVoice = () => { recordVoice(); $("#uf").click(); };
 const PHONE = /iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1) ? "語音備忘錄錄的，要先在語音備忘錄按「⋯」→「儲存到檔案」，這裡才選得到。" : /Android/.test(navigator.userAgent) ? "手機錄音程式錄的檔案可以直接選。" : "手機錄的也可以：用 LINE、AirDrop 或雲端硬碟傳到這台電腦，再上傳。";
-const TAKES = "audio/*,video/mp4,video/quicktime,video/3gpp,.m4a,.aac,.mp3,.wav,.amr,.3gp,.3ga,.qta,.mov";
+const TAKES = "audio/*,.m4a,.aac,.mp3,.wav,.qta" + (/iPhone|iPad|Macintosh/.test(navigator.userAgent) ? "" : ",.amr,.3gp,.3ga,.mov,video/mp4,video/quicktime,video/3gpp"); // iPhone 只列音檔，才會直接打開「檔案」而不是相簿
 function recordVoice(init, ibuf) {
   const d = $("#dlg"); let rec, blob, on = false, gone = false, saved = false, gender = "", hist = [], url, buf, at = 0;
   d.innerHTML = `<h2>加入你的聲音</h2><div class="stack"><p class="dim">清唱 15 到 25 秒你熟的歌，不要放伴奏。關掉冷氣風扇，離麥克風約一個手掌，高低音都帶到一點。</p>
@@ -160,7 +160,7 @@ function recordVoice(init, ibuf) {
     err(2, $("#ok").checked ? "" : "請先勾選這一項。"); err(1, gender ? "" : "請選一個，作曲時會用它決定歌的高低。"); if (!gender || !$("#ok").checked) return;
     let r; try { r = await sample(buf || await Mixer.load(blob), at); } catch (e) { return err(0, e.message); }
     const v = { id: DB.uid(), at: Date.now(), name: $("#vn").value.trim() || "我的聲音", gender, ...r };
-    await DB.put("voices", v); saved = true; voices.unshift(v); told(); mem.set("voice", v.id); if (!S.versions.length && S.gender !== gender) { S.gender = gender; if (!S.fresh) touch(); } d.close(); drawLib(); drawRight(); toast(r.notes[0] || `已儲存「${v.name}」。`);
+    try { await DB.put("voices", v); } catch (e) { return err(0, e.message); } saved = true; voices.unshift(v); told(); mem.set("voice", v.id); if (!S.versions.length && S.gender !== gender) { S.gender = gender; if (!S.fresh) touch(); } d.close(); drawLib(); drawRight(); toast(r.notes[0] || `已儲存「${v.name}」。`);
   });
 }
 
@@ -180,6 +180,7 @@ function setupLyrics() {
   $("#try").innerHTML = `還沒想法？從一段範例開始<div class="row">${DEMOS.map((d, i) => `<button data-d="${i}">${d.title}</button>`).join("")}</div>`; $$("#try [data-d]").forEach(b => b.onclick = () => demo(b.dataset.d));
   const ta = $("#ly"); let gt; ta.oninput = () => { S.lyrics = ta.value; touch(); $("#try").hidden = !!ta.value; clearTimeout(gt); gt = setTimeout(gutter, 100); }; ta.onscroll = () => $("#gut").scrollTop = ta.scrollTop;
   new ResizeObserver(() => S && gutter()).observe(ta); ta.onfocus = () => document.body.classList.toggle("typing", small() && matchMedia("(pointer:coarse)").matches); ta.onblur = () => document.body.classList.remove("typing");
+  window.visualViewport?.addEventListener("resize", () => { if (document.activeElement === ta && small() && matchMedia("(pointer:coarse)").matches) document.body.classList.toggle("typing", visualViewport.height < screen.height * .75); }); // Android 收起鍵盤時不會離開輸入框，下方分頁要自己放回來
   $$("#secs [data-t]").forEach(b => { b.onpointerdown = e => e.preventDefault(); b.onclick = () => {
     const n = b.dataset.t, v = ta.value, end = v.indexOf("\n", ta.selectionEnd), at = end < 0 ? v.length : end, pre = v.slice(0, at), k = (v.match(/^\s*\[(主歌|Verse)/gm) || []).length + 1; // 插在目前這一行後面，不切斷句子
     ta.focus(); ta.setSelectionRange(at, at); type((!pre.trim() ? "" : /\n\s*$/.test(pre) ? "\n" : "\n\n") + `[${n === "主歌" ? "主歌 " + k : n}]\n`);
@@ -409,6 +410,7 @@ addEventListener("beforeunload", e => { if (busy || singing) e.preventDefault();
     [songs, voices] = await Promise.all([DB.all("songs"), DB.all("voices")]); songs.forEach(s => s.kept = true);
     const d = mem.get("draft"), o = d && songs.find(s => s.id === d.id); let restored = false; if (o && d.t > (o.t || 0)) { Object.assign(o, only(d, TEXT)); restored = true; } // 還原來不及存進資料庫的最後幾個字
     drawAcct(); setupLyrics(); $$("[data-r]").forEach(b => b.setAttribute("aria-selected", b.dataset.r === right)); pane0(); await pick(songs.find(s => s.id === mem.get("song")) || songs[0] || blank()); if (d && !o && d.t > Date.now() - 6e4 && d.lyrics) { await pick({ ...blank(), ...d, versions: [], fresh: false }); dirty = true; await flush(); } else if (restored) { dirty = true; await flush(); }
+    if (!/Chrome|Chromium|Firefox/.test(navigator.userAgent)) DB.lasting().then(ok => ok || alertBar("這是無痕視窗或 App 內建的瀏覽器，關掉後作品會消失。請改用 Safari 的一般分頁，或完成後馬上匯出。"));
     if (!songs.length && !mem.get("seen")) welcome(); if (msg) toast(msg + (AI.account() ? "按「生成歌曲」就可以開始。" : ""));
   } catch (e) { console.error(e); document.body.innerHTML = `<div style="padding:15vh 24px;max-width:36em;margin:auto"><h1>本嗓打不開</h1><p style="margin-top:12px">${esc(e.message || "")} 請允許這個網站儲存資料，或改用一般（非無痕）視窗，再重新整理。</p></div>`; }
 })();
