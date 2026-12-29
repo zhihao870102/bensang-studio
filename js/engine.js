@@ -1,6 +1,6 @@
 /* 線上模型（Hugging Face 免費共用顯示卡）與本機分離人聲 */
 import { Client, handle_file } from "../lib/vendor.js?v=1";
-import { wav, chunks } from "./audio.js?v=4";
+import { wav, chunks } from "./audio.js?v=5";
 const COMPOSE = "victor/ace-step-jam", VOICE = "Plachta/Seed-VC";
 const SITE = "https://zhihao870102.github.io/bensang-studio/", BASE = new URL("../", import.meta.url).href;
 
@@ -117,7 +117,7 @@ export function separate(L, R, note, sig) {
     let modes = ["wasm"];
     if (!mobile && !webkit && navigator.gpu && !new URLSearchParams(location.search).has("cpu")) try { if (await navigator.gpu.requestAdapter()) modes = ["webgpu", "wasm"]; } catch { }
     if (sig.aborted) return no(new Stopped());
-    worker ||= new Worker(new URL("./sep-worker.js?v=4", import.meta.url), { type: "module" });
+    worker ||= new Worker(new URL("./sep-worker.js?v=5", import.meta.url), { type: "module" });
     const end = () => { clearInterval(tm); worker?.terminate(); worker = null; }; // 用完就關，釋放記憶體
     const stop = () => { end(); no(new Stopped()); }; sig.addEventListener("abort", stop, { once: true });
     worker.onerror = e => { end(); no(Error("分離程式無法啟動，請更新瀏覽器。" + (e.message || ""))); };

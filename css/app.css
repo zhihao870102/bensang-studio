@@ -6,6 +6,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 button{border:1px solid var(--line);background:var(--raise);border-radius:var(--r);padding:6px 14px;min-height:38px;cursor:pointer;white-space:nowrap}
 button:hover:not(:disabled){border-color:#5a5a66}button:disabled{opacity:.42;cursor:not-allowed}
 .go{background:var(--mine);border-color:var(--mine);color:var(--mine-ink);font-weight:700}.go:hover:not(:disabled){background:#ff8676;border-color:#ff8676}
+.vh{flex-wrap:nowrap;gap:0}.vh h2{white-space:nowrap}.vh .ghost{padding-left:8px;padding-right:8px}.vh #nu{padding-right:14px}.rec[hidden]{display:none}
 .ghost{background:none;border-color:transparent;color:var(--dim)}.ghost:hover:not(:disabled){color:var(--ink);background:var(--raise);border-color:transparent}
 .danger:hover:not(:disabled){color:var(--mine)}
 :focus-visible{outline:2px solid var(--focus);outline-offset:2px}

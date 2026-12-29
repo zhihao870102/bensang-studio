@@ -96,6 +96,18 @@ export const Mixer = (() => {
 
   const load = async blob => { try { return await ac().decodeAudioData(await blob.arrayBuffer()); } catch { throw Error("這個音檔讀不出來，請換一個檔案。"); } };
 
+  /* 使用者上傳的檔案：先看長度，再用瀏覽器解碼，讀不了的 iPhone 無損格式由 alac.js 處理 */
+  async function open(file) {
+    const long = () => Error("這段錄音超過 10 分鐘，請先在手機剪短再上傳。"), bad = () => Error("這個檔案讀不出聲音。請換成手機內建錄音程式錄的檔案，或 MP3、M4A、WAV。");
+    if (file.size > 150e6) throw Error("這個檔案太大，請先在手機剪短再上傳。");
+    const u = URL.createObjectURL(file), el = new Audio(), sec = await new Promise(r => { const t = setTimeout(() => r(0), 3000); el.onloadedmetadata = () => { clearTimeout(t); r(el.duration); }; el.onerror = () => { clearTimeout(t); r(0); }; el.preload = "metadata"; el.src = u; }); el.removeAttribute("src"); URL.revokeObjectURL(u);
+    if (isFinite(sec) && sec > 600) throw long();
+    try { return { buf: await ac().decodeAudioData(await file.arrayBuffer()), blob: file }; } catch { }
+    const u8 = new Uint8Array(await file.arrayBuffer()), amr = String.fromCharCode(...u8.subarray(0, 5)) === "#!AMR"; if (amr) throw Error("這是通話音質的錄音（AMR），聲音細節太少，換聲不會像。請用手機的錄音程式重錄。");
+    let r; try { const { decode } = await import("./alac.js?v=5"); r = await decode(u8); } catch (e) { throw e.message === "long" ? long() : bad(); } if (!r) throw bad();
+    const b = ac().createBuffer(1, r.x.length, r.rate); b.copyToChannel(r.x, 0); return { buf: b, blob: wav([r.x], r.rate) };
+  }
+
   /* 聲紋：高度是音量，顏色是音色明暗，每個人的錄音都長得不一樣 */
   function print(cv, buf) {
     const d = devicePixelRatio || 1, w = cv.width = cv.clientWidth * d, h = cv.height = cv.clientHeight * d, g = cv.getContext("2d"), a = buf.getChannelData(0);
@@ -112,7 +124,7 @@ export const Mixer = (() => {
       g.beginPath(); g.roundRect(i * 5 * d, (h - y) / 2, 3 * d, y, 1.5 * d); g.fill();
     });
   }
-  return { ac, LOOK, warm: () => verb(ac()), Player, Recorder, load, render, print };
+  return { ac, LOOK, warm: () => verb(ac()), Player, Recorder, load, open, render, print };
 })();
 
 export function wav(ch, sr) {
@@ -133,13 +145,19 @@ export async function mp3(ch, sr, note) {
 }
 const env = (x, sr) => { const s = Math.floor(sr / 20), e = new Float32Array(Math.ceil(x.length / s)); for (let i = 0; i < e.length; i++) { let a = 0, n = 0; for (let k = i * s; k < Math.min(x.length, (i + 1) * s); k += 4) { a += x[k] * x[k]; n++; } e[i] = Math.sqrt(a / Math.max(1, n)); } return e; };
 const db = v => Math.round(200 * Math.log10(Math.max(v, 1e-5))) / 10;
-/* 聲音樣本：濾掉低頻、去掉開頭靜音、留前 25 秒，並量錄音品質 */
-export async function sample(buf) {
-  const c = new OfflineAudioContext(1, Math.ceil(buf.duration * 44100), 44100), s = c.createBufferSource(), f = c.createBiquadFilter();
-  s.buffer = buf; f.type = "highpass"; f.frequency.value = 60; s.connect(f).connect(c.destination); s.start();
+/* 較長的錄音：找出唱得最滿的 25 秒，一樣滿就取最前面的 */
+export function best(buf, len = 25) {
+  const e = env(buf.getChannelData(0), buf.sampleRate), th = (Float32Array.from(e).sort()[Math.floor(e.length * .9)] || 0) * .1, w = len * 20; let sum = 0, top = -1, at = 0;
+  for (let i = 0; i < e.length; i++) { sum += e[i] > th; if (i >= w) sum -= e[i - w] > th; if (i >= w - 1 && sum > top + 10) { top = sum; at = (i - w + 1) / 20; } }
+  return Math.floor(at);
+}
+/* 聲音樣本：從 at 秒開始，濾掉低頻、去掉開頭靜音、留 25 秒，並量錄音品質 */
+export async function sample(buf, at = 0) {
+  const c = new OfflineAudioContext(1, Math.ceil(Math.min(buf.duration - at, 60) * 44100), 44100), s = c.createBufferSource(), f = c.createBiquadFilter();
+  s.buffer = buf; f.type = "highpass"; f.frequency.value = 60; s.connect(f).connect(c.destination); s.start(0, at);
   let x = (await c.startRendering()).getChannelData(0); const e0 = env(x, 44100), a = Math.max(0, e0.findIndex(v => v > .006)) * 2205; x = x.slice(a, a + 25 * 44100);
   const e = env(x, 44100).sort(), loud = e[Math.floor(e.length * .9)] || 0, sung = e.filter(v => v > loud * .1).length / 20, sec = Math.round(x.length / 4410) / 10;
-  if (loud < .004 || sung < 3) throw Error("幾乎沒有錄到聲音，請確認麥克風後再錄一次。");
+  if (loud < .004) throw Error("這段幾乎沒有聲音，請換一段或重錄。"); if (sung < 3) throw Error("唱的時間太短，至少要 3 秒，建議 15 到 25 秒。");
   let clip = 0, pk = 0; for (const v of x) { const m = Math.abs(v); if (m > .995) clip++; if (m > pk) pk = m; }
   const notes = [];
   if (sung < 8) notes.push("實際唱的時間不到 8 秒，相似度會打折，建議唱滿 15 到 25 秒。");

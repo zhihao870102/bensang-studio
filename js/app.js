@@ -1,8 +1,8 @@
-import * as DB from "./store.js?v=4";
-import { analyze, brief, forEngine, LANG } from "./lyrics.js?v=4";
-import { Mixer, sample, wav, mp3, louder } from "./audio.js?v=4";
-import * as AI from "./engine.js?v=4";
-const VERSION = "v4";
+import * as DB from "./store.js?v=5";
+import { analyze, brief, forEngine, LANG } from "./lyrics.js?v=5";
+import { Mixer, sample, best, wav, mp3, louder } from "./audio.js?v=5";
+import * as AI from "./engine.js?v=5";
+const VERSION = "v5";
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt() + ";");
 const mmss = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
@@ -97,11 +97,11 @@ function drawLib0() {
   const el = $("#lib");
   el.innerHTML = `<section><div class="row"><h2>歌曲</h2><span class="sp"></span><button class="ghost" id="nw">新增</button></div>
     ${songs.map(s => `<div class="item" ${s === S ? "data-on" : ""}><button data-s="${s.id}"><span>${esc(nameOf(s))}</span><small>${s.versions.length ? s.versions.length + " 個版本" : "只有歌詞"}</small></button><button class="ghost danger x" data-ds="${s.id}" aria-label="刪除${esc(nameOf(s))}">刪除</button></div>`).join("") || '<p class="dim small" style="padding:4px 8px">寫下第一句就會存在這裡。</p>'}</section>
-    <section><div class="row"><h2>我的聲音</h2><span class="sp"></span><button class="ghost" id="nv">錄音</button></div>
-    ${voices.map(v => `<div class="item"><button data-v="${v.id}">${esc(v.name)}<small>${low(v.gender)}，${v.sec} 秒${v.notes.length ? "，可再錄好一點" : ""}</small><canvas class="print" data-p="${v.id}"></canvas></button><button class="ghost danger x" data-dv="${v.id}" aria-label="刪除${esc(v.name)}">刪除</button></div>`).join("") || '<p class="dim small" style="padding:4px 8px">錄 20 秒清唱，歌就能換成你的聲音。</p>'}</section>
+    <section><div class="row vh"><h2>我的聲音</h2><span class="sp"></span><button class="ghost" id="nv">錄音</button><button class="ghost" id="nu">上傳</button></div>
+    ${voices.map(v => `<div class="item"><button data-v="${v.id}">${esc(v.name)}<small>${low(v.gender)}，${v.sec} 秒${v.notes.length ? "，可再錄好一點" : ""}</small><canvas class="print" data-p="${v.id}"></canvas></button><button class="ghost danger x" data-dv="${v.id}" aria-label="刪除${esc(v.name)}">刪除</button></div>`).join("") || '<p class="dim small" style="padding:4px 8px">錄 20 秒清唱，或上傳手機錄音，歌就能換成你的聲音。</p>'}</section>
     <p class="dim small" style="padding:26px 8px 0">作品只存在這個瀏覽器，清除瀏覽資料會一起消失，完成的歌記得匯出。<br><br>本嗓 Studio ${VERSION}<br><a href="licenses/">使用的開源專案</a></p>`;
   $("#nw").onclick = async () => { await pick(blank()); if (small()) pane("lyrics"); $("#ly").focus(); };
-  $("#nv").onclick = () => recordVoice(); // 不把點擊事件當成錄音
+  $("#nv").onclick = () => recordVoice(); $("#nu").onclick = () => uploadVoice();
   $$("[data-s]", el).forEach(b => b.onclick = async () => { const s = songs.find(s => s.id === b.dataset.s); if (s !== S) await pick(s); if (small()) pane("lyrics"); });
   $$("[data-ds]", el).forEach(b => act(b, async () => {
     const s = songs.find(x => x.id === b.dataset.ds); if (busy) throw Error("有工作正在進行，完成後再刪。");
@@ -122,35 +122,43 @@ function showVoice(v) {
 }
 
 /* ---------- 錄下聲音 ---------- */
-function recordVoice(init) {
-  const d = $("#dlg"); let rec, blob, on = false, gone = false, saved = false, gender = "", hist = [], url;
-  d.innerHTML = `<h2>錄下你的聲音</h2><div class="stack"><p class="dim">清唱 15 到 25 秒你熟的歌，不要放伴奏。關掉冷氣風扇，離麥克風約一個手掌，高低音都帶到一點。</p>
+const uploadVoice = () => { recordVoice(); $("#uf").click(); };
+const PHONE = /iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1) ? "語音備忘錄錄的，要先在語音備忘錄按「⋯」→「儲存到檔案」，這裡才選得到。" : /Android/.test(navigator.userAgent) ? "手機錄音程式錄的檔案可以直接選。" : "手機錄的也可以：用 LINE、AirDrop 或雲端硬碟傳到這台電腦，再上傳。";
+const TAKES = "audio/*,video/mp4,video/quicktime,video/3gpp,.m4a,.aac,.mp3,.wav,.amr,.3gp,.3ga,.qta,.mov";
+function recordVoice(init, ibuf) {
+  const d = $("#dlg"); let rec, blob, on = false, gone = false, saved = false, gender = "", hist = [], url, buf, at = 0;
+  d.innerHTML = `<h2>加入你的聲音</h2><div class="stack"><p class="dim">清唱 15 到 25 秒你熟的歌，不要放伴奏。關掉冷氣風扇，離麥克風約一個手掌，高低音都帶到一點。</p>
     <div class="rec"><canvas id="lv"></canvas><span class="time" id="rt">0:00</span></div>
-    <div class="row"><button class="go rb" id="rb">開始錄音</button><button id="ub">上傳音檔</button><input type="file" id="uf" accept="audio/*,video/mp4" hidden></div><p class="err" id="e0" role="alert"></p>
-    <div id="af" class="stack" hidden><audio id="pv" controls></audio><label class="f"><span>名稱</span><input id="vn" maxlength="20" value="我的聲音${voices.length ? voices.length + 1 : ""}"></label>
+    <div class="row"><button class="go rb" id="rb">開始錄音</button><button id="ub">上傳手機錄音</button><input type="file" id="uf" accept="${TAKES}" hidden></div><p class="dim small">${PHONE}</p><p class="err" id="e0" role="alert"></p>
+    <div id="af" class="stack" hidden><audio id="pv" controls></audio><label class="f" id="sgm" hidden><span>錄音較長，只會用其中 25 秒：<b id="at"></b></span><input type="range" id="ar" min="0" step="1"></label><label class="f"><span>名稱</span><input id="vn" maxlength="20" value="我的聲音${voices.length ? voices.length + 1 : ""}"></label>
       <div><div class="row"><span class="dim small">音域</span><div class="seg" id="vg"><button data-g="male" aria-pressed="false">偏低（多數男聲）</button><button data-g="female" aria-pressed="false">偏高（多數女聲）</button></div></div><p class="err" id="e1" role="alert"></p></div>
       <div><label class="ck"><input type="checkbox" id="ok"><span>這是我自己的聲音，或聲音的主人已經同意我這樣用。</span></label><p class="err" id="e2" role="alert"></p></div></div>
     <div class="row" id="qx" hidden><span>這段錄音還沒儲存，要放棄嗎？</span><span class="sp"></span><button id="q1">繼續編輯</button><button class="go" id="q2">放棄</button></div>
     <div class="row" id="ft"><span class="sp"></span><button id="cl">關閉</button><button class="go" id="sv" hidden>儲存</button></div></div>`;
   d.showModal(); const pv = $("#pv"), rt = $("#rt"), rb = $("#rb"), err = (i, m) => { $("#e" + i).textContent = m; if (m) $("#e" + i).scrollIntoView({ block: "nearest" }); };
-  d.onclose = () => { d.onclose = d.oncancel = null; gone = true; on = false; rec?.close(); pv.pause(); if (url) URL.revokeObjectURL(url); if (blob && !saved) alertBar("剛才的錄音還沒儲存。", ["回去儲存", () => recordVoice(blob)], true); };
+  d.onclose = () => { d.onclose = d.oncancel = null; gone = true; on = false; rec?.close(); pv.pause(); if (url) URL.revokeObjectURL(url); if (blob && !saved) alertBar("剛才的錄音還沒儲存。", ["回去儲存", () => recordVoice(blob, buf)], true); };
   const leave = () => { if (!blob && !on) return d.close(); if (on) finish(); $("#qx").hidden = false; $("#ft").hidden = true; $("#qx").scrollIntoView({ block: "nearest" }); };
   d.oncancel = e => { e.preventDefault(); leave(); }; $("#cl").onclick = leave; $("#q1").onclick = () => { $("#qx").hidden = true; $("#ft").hidden = false; }; $("#q2").onclick = () => { blob = null; d.close(); };
-  const cv = $("#lv"), g = cv.getContext("2d"), have = b => { blob = b; if (url) URL.revokeObjectURL(url); $("#pv").src = url = URL.createObjectURL(b); $("#af").hidden = $("#sv").hidden = false; $("#af").scrollIntoView({ block: "nearest" }); };
+  const cv = $("#lv"), g = cv.getContext("2d"), have = (b, bf) => { blob = b; buf = bf; at = 0; const long = buf && buf.duration > 28; $("#sgm").hidden = !long; $(".rec", d).hidden = !!buf; if (long) { const r = $("#ar"); r.max = Math.floor(buf.duration - 10); r.value = at = Math.min(best(buf), +r.max); seg(); } if (url) URL.revokeObjectURL(url); $("#pv").src = url = URL.createObjectURL(b); $("#af").hidden = $("#sv").hidden = false; $("#af").scrollIntoView({ block: "nearest" }); };
+  const seg = () => { const z = Math.min(at + 25, buf.duration); $("#at").textContent = `${mmss(at)} 到 ${mmss(z)}`; $("#ar").setAttribute("aria-valuetext", $("#at").textContent); }, cue = () => { try { pv.currentTime = at; } catch { } };
+  $("#ar").oninput = e => { at = +e.target.value; seg(); err(0, ""); cue(); }; $("#ar").onchange = () => { cue(); pv.play().catch(() => { }); }; pv.onloadedmetadata = () => { if (at) cue(); }; let was = 0; pv.ontimeupdate = () => { const t = pv.currentTime, z = at + 25; if (!$("#sgm").hidden && was < z && t >= z && t < z + 1) { pv.pause(); cue(); } was = t; };
   const paint = () => { const r = devicePixelRatio || 1, w = cv.width = cv.clientWidth * r, h = cv.height = cv.clientHeight * r, n = Math.floor(w / (6 * r)); hist.slice(-n).forEach((p, i, a) => { const y = Math.max(3 * r, p * h * .9); g.fillStyle = p > .97 ? "#ffd166" : "#f07060"; g.beginPath(); g.roundRect(w - (a.length - i) * 6 * r, (h - y) / 2, 3.5 * r, y, 2 * r); g.fill(); }); };
-  async function finish() { if (!on) return; on = false; rb.textContent = "重新錄音"; rb.classList.remove("on"); have((await rec.stop()).blob); }
+  async function finish() { if (!on) return; on = false; $("#ub").disabled = false; rb.textContent = "重新錄音"; rb.classList.remove("on"); have((await rec.stop()).blob); }
   act(rb, async () => {
     if (on) return finish(); err(0, ""); P?.stop(); pv.pause();
     try { rec = new Mixer.Recorder(); await rec.open(); if (gone) return rec.close(); await rec.start(); if (gone) return rec.close(); } catch (e) { rec?.close(); return err(0, e.message); }
-    on = true; blob = null; hist = []; $("#af").hidden = $("#sv").hidden = true; rb.textContent = "停止"; rb.classList.add("on");
+    on = true; blob = buf = null; hist = []; $("#ub").disabled = true; $(".rec", d).hidden = false; $("#af").hidden = $("#sv").hidden = true; rb.textContent = "停止"; rb.classList.add("on");
     const t = setInterval(() => { if (!on) return clearInterval(t); hist.push(rec.level()); paint(); const s = rec.sec; rt.textContent = mmss(s) + (s < 15 ? `，再唱 ${Math.ceil(15 - s)} 秒` : "，夠長了，隨時可停"); if (s > 35) finish(); }, 50);
   });
-  $("#ub").onclick = () => $("#uf").click(); $("#uf").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; err(0, ""); try { await Mixer.load(f); have(f); } catch (x) { err(0, x.message); } };
-  if (init instanceof Blob) have(init);
+  $("#ub").onclick = () => $("#uf").click(); $("#uf").onchange = async e => {
+    const f = e.target.files[0], ub = $("#ub"); e.target.value = ""; if (!f) return; err(0, ""); pv.pause(); ub.disabled = rb.disabled = true; ub.textContent = "讀取中";
+    try { const r = await Mixer.open(f); if (!gone) have(r.blob, r.buf); } catch (x) { if (!gone) err(0, x.message); } finally { ub.disabled = rb.disabled = false; ub.textContent = "上傳手機錄音"; }
+  };
+  if (init) have(init, ibuf);
   $$("#vg button").forEach(b => b.onclick = () => { gender = b.dataset.g; err(1, ""); $$("#vg button").forEach(x => x.setAttribute("aria-pressed", x === b)); }); $("#ok").onchange = () => err(2, "");
   act($("#sv"), async () => {
     err(2, $("#ok").checked ? "" : "請先勾選這一項。"); err(1, gender ? "" : "請選一個，作曲時會用它決定歌的高低。"); if (!gender || !$("#ok").checked) return;
-    let r; try { r = await sample(await Mixer.load(blob)); } catch (e) { return err(0, e.message); }
+    let r; try { r = await sample(buf || await Mixer.load(blob), at); } catch (e) { return err(0, e.message); }
     const v = { id: DB.uid(), at: Date.now(), name: $("#vn").value.trim() || "我的聲音", gender, ...r };
     await DB.put("voices", v); saved = true; voices.unshift(v); told(); mem.set("voice", v.id); if (!S.versions.length && S.gender !== gender) { S.gender = gender; if (!S.fresh) touch(); } d.close(); drawLib(); drawRight(); toast(r.notes[0] || `已儲存「${v.name}」。`);
   });
@@ -252,10 +260,10 @@ function rVoice() {
   $("#panel").innerHTML = `<div class="stack">${voices.length ? `<label class="f"><span>用哪個聲音</span><select id="vo">${voices.map(v => `<option value="${v.id}" ${v === vo ? "selected" : ""}>${esc(v.name)}（${low(v.gender)}）</option>`).join("")}</select></label>
       ${bad ? `<div class="note">這個版本的歌手${low(g)}，你的聲音${low(vo.gender)}，換了可能不太像。<div class="row" style="margin-top:8px"><button id="fx">改成${low(vo.gender)}，重新生成</button></div></div>` : ""}
       <label class="f"><span>音高</span><select id="sh"><option value="0">維持原本音高</option><option value="-12">人聲低八度</option><option value="12">人聲高八度</option></select></label><label class="ck"><input type="checkbox" id="fine"><span>細緻模式，較慢也較耗額度</span></label>
-      <p class="dim small">你的錄音和這首歌的人聲會傳到 Hugging Face 上由 Seed-VC 作者架設的公開服務處理，再傳回來。</p>` : `<p>錄一段 20 秒的清唱，AI 歌手就能換成你的聲音。</p>`}
+      <p class="dim small">你的錄音和這首歌的人聲會傳到 Hugging Face 上由 Seed-VC 作者架設的公開服務處理，再傳回來。</p>` : `<p>錄一段 20 秒的清唱，或上傳手機錄好的，AI 歌手就能換成你的聲音。</p>`}
     <details open><summary>不靠 AI，自己唱整首</summary><div class="stack"><p class="dim small">跟著伴奏和歌詞唱，像 KTV 一樣。請戴耳機，否則伴奏會錄進人聲裡。錄音不會上傳。</p><button id="sg" data-busy>跟著伴奏唱</button></div></details></div>`;
-  $("#cta").innerHTML = voices.length ? '<button class="go" id="cv" data-busy>開始換聲</button>' : '<button class="go" id="rv">錄下我的聲音</button>';
-  if ($("#rv")) $("#rv").onclick = () => recordVoice(); if ($("#vo")) $("#vo").onchange = e => { mem.set("voice", e.target.value); drawRight(); };
+  $("#cta").innerHTML = voices.length ? '<button class="go" id="cv" data-busy>開始換聲</button>' : '<button class="go" id="rv">錄下我的聲音</button><button id="ru">上傳手機錄音</button>';
+  if ($("#rv")) { $("#rv").onclick = () => recordVoice(); $("#ru").onclick = () => uploadVoice(); } if ($("#vo")) $("#vo").onchange = e => { mem.set("voice", e.target.value); drawRight(); };
   act($("#fx"), async () => { S.gender = vo.gender; touch(); show("style"); toast(`已改成${low(vo.gender)}，按「再生成一個版本」就會重做。`); });
   const need = () => { if (!V) { show("style"); throw Error("這首歌還沒生成，請先按「生成歌曲」。"); } };
   act($("#cv"), async () => { need(); const s = S, v = V.id, sh = +$("#sh").value, n = $("#fine").checked ? 50 : 30; await flush(); await task("換聲", (note, sig) => convertTo(s, v, vo, sh, n, note, sig)); if ($("#alert").hidden) toast(`「${nameOf(s)}」換好了，按播放聽聽看。`); });
@@ -378,7 +386,7 @@ function welcome() {
 }
 function tour() {
   mem.set("toured", 1); const sm = small(), back = right;
-  const steps = [["lyrics", ".ed", "一行寫一句，打字後右邊會出現字數，同色的注音代表押韻。沒想法就先點一個範例。"], ["style", "#right", "選類型、情緒和長度，再按最下面的「生成歌曲」。"], [sm ? "lib" : "", "#lib section:last-of-type", "在這裡錄下 20 秒清唱。之後的歌都能換成你的聲音。"], ["voice", "#right", "「換聲」把 AI 歌手換成你，也可以跟著伴奏自己唱。"], ["", "#export", "滿意後按「匯出」下載 MP3。作品只存在這個瀏覽器，記得下載備份。"]];
+  const steps = [["lyrics", ".ed", "一行寫一句，打字後右邊會出現字數，同色的注音代表押韻。沒想法就先點一個範例。"], ["style", "#right", "選類型、情緒和長度，再按最下面的「生成歌曲」。"], [sm ? "lib" : "", "#lib section:last-of-type", "在這裡錄下 20 秒清唱，或上傳手機錄音。之後的歌都能換成你的聲音。"], ["voice", "#right", "「換聲」把 AI 歌手換成你，也可以跟著伴奏自己唱。"], ["", "#export", "滿意後按「匯出」下載 MP3。作品只存在這個瀏覽器，記得下載備份。"]];
   let i = 0; const sp = $("#spot"), tip = $(".tip", sp); cover(true);
   const step = () => {
     const [m, q, t] = steps[i]; if (m) { if (sm) pane(m); else if (["style", "voice"].includes(m)) setRight(m); }
