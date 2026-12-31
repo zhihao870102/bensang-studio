@@ -176,7 +176,7 @@ function gutter() {
   $("#try").hidden = !!ta.value; lenHint();
 }
 const lineCount = () => analyze(S.lyrics).filter(x => x.n).length;
-function lenHint() { const e = $("#lh"); if (!e) return; const n = lineCount(), need = Math.ceil(n / 13 * 6) * 10; e.textContent = n && need > S.seconds + 10 ? `歌詞有 ${n} 行，${mmss(S.seconds)} 可能唱不完，建議 ${mmss(Math.min(240, need))} 左右。` : ""; }
+function lenHint() { const e = $("#lh"); if (!e) return; const n = lineCount(), need = Math.ceil(n / 13 * 6) * 10; e.textContent = n && need > 250 && S.seconds >= 230 ? `歌詞有 ${n} 行，最長 4:00 也可能唱不完，建議刪減歌詞或分成兩首。` : n && need > S.seconds + 10 ? `歌詞有 ${n} 行，${mmss(S.seconds)} 可能唱不完，建議 ${mmss(Math.min(240, need))} 左右。` : ""; }
 function type(text) { const ta = $("#ly"); ta.focus(); if (!document.execCommand("insertText", false, text)) { ta.setRangeText(text, ta.selectionStart, ta.selectionEnd, "end"); ta.dispatchEvent(new Event("input")); } } // 用瀏覽器的輸入指令，Ctrl+Z 才能復原
 function setupLyrics() {
   $("#secs").innerHTML = '<button id="ai">用 AI 寫歌詞</button><span class="dim">插入段落</span>' + SECS.map(n => `<button class="plain" data-t="${n}" aria-label="插入${n}">${n}</button>`).join("");
