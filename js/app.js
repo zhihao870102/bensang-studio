@@ -364,7 +364,7 @@ addEventListener("click", e => { if (e.detail && !$("#dlg").open) e.target.close
 
 $("#export").onclick = () => {
   const d = $("#dlg"), n = nameOf(S), s = S, v = V, p = P; if (!p) return; d.oncancel = d.onclose = null;
-  d.innerHTML = `<h2>匯出「${esc(n)}」</h2><div class="stack"><p class="dim">照目前的混音輸出，音量會自動調到剛好。</p><div class="row"><button class="go" id="e3">下載 MP3</button><button id="ew">下載 WAV</button>${v.stems ? '<button id="eb">下載伴奏</button>' : ""}</div><p class="dim">要放進 GarageBand 等軟體繼續編曲，請用 WAV，時間才會對齊。「下載伴奏」是原始音量的 WAV。分享時建議註明這首歌有用 AI 製作。</p><div class="row"><button id="ec">關閉</button></div></div>`; d.showModal(); $("#ec").onclick = () => d.close();
+  d.innerHTML = `<h2>匯出「${esc(n)}」</h2><div class="stack"><p class="dim">照目前的混音輸出，音量會自動調到剛好。</p><div class="row"><button class="go" id="e3">下載 MP3</button><button id="ew">下載 WAV</button>${v.stems ? '<button id="eb">下載伴奏</button>' : ""}</div><p class="dim">要放進 GarageBand 等軟體繼續編曲，請用 WAV，時間才會對齊。${v.stems ? "「下載伴奏」是原始音量的 WAV。" : "想要伴奏，先到「換聲」按「跟著伴奏唱」把人聲分開，這裡就會出現「下載伴奏」。"}分享時建議註明這首歌有用 AI 製作。</p><div class="row"><button id="ec">關閉</button></div></div>`; d.showModal(); $("#ec").onclick = () => d.close();
   const mix = () => { if (p.take && !p.set.v.take && !p.set.v.backing && !p.set.v.guide) throw Error("所有音軌都靜音了，先打開至少一軌。"); return Mixer.render(p.set); };
   act($("#e3"), async () => { const b = await mp3(await mix(), 44100, q => $("#e3") && ($("#e3").textContent = `轉檔 ${Math.round(q * 100)}%`)); if ($("#e3")) $("#e3").textContent = "下載 MP3"; save(b, n + ".mp3"); });
   act($("#ew"), async () => save(wav(await mix(), 44100), n + ".wav"));
