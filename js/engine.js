@@ -45,6 +45,7 @@ function plain(e, who) {
     const n = m.match(/(\d+)s\s+requested\s+vs\.?\s+(\d+)s\s+left/i), me = account();
     return new Quota((me ? "你今天的免費額度用完了" : "沒登入的免費次數用完了") + (n ? `（這一步要 ${n[1]} 秒，只剩 ${n[2]} 秒）` : "") + `，${t || "24 小時內"}恢復。` + (me ? "作品都還在，到時再按一次就好。" : "登入免費的 Hugging Face 帳號，現在就能繼續。"));
   }
+  if (/no gpu (?:is |was )?(?:currently )?available|currently busy|too many requests|queue is full/i.test(m)) return new Down(`${who}用的免費顯示卡現在都有人在用，沒有排到。請過幾分鐘再按一次，歌詞和作品都還在。`);
   if (/failed to fetch|network|could not resolve|connection|not found|could not be loaded|paused|sleeping|building|503|502|404/i.test(m)) return new Down(`${who}的線上服務現在連不上，可能在維護。請過幾分鐘再試。`);
   if (/aborted|timeout|time.?out/i.test(m)) return new Down(/no response/.test(m) ? `${who}的線上服務一直沒有回應，請過幾分鐘再試。` : `${who}超過線上服務的時間上限，請縮短歌曲再試。`);
   return new Down(`${who}沒有成功，請再試一次。`);
