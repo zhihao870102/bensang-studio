@@ -64,9 +64,9 @@ main { display: grid; grid-template: auto minmax(0, 1fr) / 264px minmax(0, 1fr) 
 .opts { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 8px; }
 .opts.pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .flash { outline: 2px solid var(--main); outline-offset: 8px; }
-details { padding-top: 16px; border-top: 1px solid var(--line); }
-summary { cursor: pointer; line-height: 24px; }
-details[open] > summary { margin-bottom: 16px; }
+details { padding-top: 6px; border-top: 1px solid var(--line); }
+summary { cursor: pointer; line-height: 24px; padding: 10px 0; }
+details[open] > summary { margin-bottom: 6px; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .ch { display: grid; grid-template-columns: 72px 48px minmax(0, 1fr) 56px; gap: 8px; align-items: center; min-height: 44px; border-bottom: 1px solid var(--line); }
 .ch > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
